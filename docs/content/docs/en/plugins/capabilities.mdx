@@ -1,87 +1,67 @@
 ---
-title: Capabilities and security
-description: Understand the plugin runtime's default-deny file, network, execution, and edit boundaries.
+title: Sandbox capabilities & limits
+description: Exact file access, HTTPS fetch restrictions, and fixed execution budgets enforced on Semifold ecosystem plugins.
 ---
 
-Semifold treats ecosystem plugins as repository code that parses untrusted project data. The runtime therefore uses explicit, operation-scoped capabilities instead of ambient machine access.
+Ecosystem plugins run in a restricted JavaScript sandbox with no ambient filesystem, environment variable, subprocess, or host credential access. Each operation executes in a fresh JavaScript context with a frozen `host` capability object. Loading `metadata` runs with **no** file or network capabilities.
 
-## Boundary at a glance
+## File capabilities (`host`)
 
-| Capability | Default | How it is granted | Important limit |
-| --- | --- | --- | --- |
-| List files | denied | `metadata.readPatterns` | Requested and returned paths must match an authorized repository-relative glob. |
-| Read text | denied | Same declared pattern | Reads remain inside the project root and are subject to file and operation budgets. |
-| HTTPS fetch | denied | `allowed-origins` in `.changes/config.toml` | Exact HTTPS origins only; no wildcard, credential, or path-based grants. |
-| `URL` | available subset | built into the Boa host | Only the SDK-declared surface is supported. |
-| Write files | unavailable | cannot be granted | Plugins return candidate edits; the host validates and applies them. |
-| Start commands | unavailable | cannot be granted | Publish and hook commands stay in resolver configuration. |
-| Host credentials | unavailable | cannot be granted | Registry and Forge credentials never enter plugin input. |
+| Method | Access rule | Notes |
+| --- | --- | --- |
+| `host.listFiles(pattern)` | `pattern` must match an entry in `metadata['read-patterns']` verbatim (`readPatterns` in `definePluginMetadata`) | Returns deduplicated repository-relative `/` paths sorted lexicographically (UTF-8). Globs do not implicitly match dot-prefixed segments. |
+| `host.readText(path)` | `path` must match at least one declared `metadata['read-patterns']` glob and point to a regular file inside the repository root | Returns UTF-8 text. |
 
-## File access
+All file paths must be repository-relative using `/` separators. Absolute paths, backslashes, `.` / `..` segments, non-regular files, and symlinks resolving outside the repository root are rejected with an error. Requests always receive `project-root: "."` so plugins do not depend on host absolute paths.
 
-The plugin declares the smallest useful glob set in metadata:
+## Network capability (`fetch` & `URL`)
 
-```ts
-export const metadata = definePluginMetadata({
-  ecosystem: 'com.example.game',
-  pluginVersion: '1.0.0',
-  readPatterns: [
-    'packages/*/manifest.json',
-    'workspace.lock',
-  ],
-});
+Network access is **denied by default**. To enable HTTPS requests, list exact origins (`https://host` or `https://host:port`) in `.changes/config.toml`:
+
+```toml title=".changes/config.toml"
+[plugins."com.example.engine"]
+path = "plugins/engine.js"
+allowed-origins = ["https://api.example.com"]
 ```
 
-`host.listFiles(pattern)` does not expand authority. The requested glob must exactly equal one entry in `readPatterns`, and every returned path is checked again. A different glob is rejected even when it appears narrower than a declared value. `host.readText(path)` applies the same project-root, glob, path-encoding, file-size, and cumulative-operation checks.
+Security controls on `fetch`:
 
-Use forward-slash, repository-relative paths in protocol data. Do not depend on the caller's current working directory.
+- Only `https://` URLs matching `allowed-origins` are permitted; ambient system proxies are disabled.
+- Initial URLs and every redirect hop are re-validated against `https://`, `allowed-origins`, and DNS resolution (all resolved IP addresses must be public—private/loopback ranges and DNS rebinding are blocked).
+- Cross-origin redirects strip `authorization`, `cookie`, and `proxy-authorization` headers even if the redirect target is also in `allowed-origins`.
+- `@semifold/plugin-sdk` declares only the exact `fetch` and `URL` subset supported by the sandbox (no DOM, `window`, `document`, `process`, or `Buffer`).
 
-## Network access
+## Fixed execution budgets
 
-Grant exact origins in configuration:
+The following resource limits apply per operation and are not configurable:
 
-```toml
-[plugins."com.example.game"]
-path = "plugins/game.js"
-allowed-origins = [
-  "https://api.example.com",
-  "https://metadata.example.net:8443",
-]
-```
+| Category | Limit |
+| --- | --- |
+| Plugin source file size | 1 MiB max |
+| Loop iterations | 10,000,000 max per operation |
+| Call recursion depth | 256 max (plus VM stack limit) |
+| `host.readText` single file | 4 MiB max |
+| `host.readText` cumulative per operation | 32 MiB max (repeated reads count toward total) |
+| `host.listFiles` cumulative per operation | 10,000 paths max |
+| `fetch` per-request timeout | 10 seconds |
+| `fetch` request / response body size | 8 MiB each per request |
+| `fetch` redirects | 5 hops max per request |
+| `fetch` requests per operation | 8 total requests max, 4 concurrent max (each redirect counts as a request) |
+| `fetch` cumulative request / response bodies | 32 MiB each per operation |
 
-The runtime rejects non-HTTPS URLs, embedded credentials, unapproved ports, and origins that only look similar. Request and response bodies, request counts, redirects, concurrency, and elapsed requests are bounded. The transport does not inherit a system proxy.
+Exceeding any limit terminates the operation with a structured plugin error.
 
-`fetch` and `URL` are deliberately smaller than browser APIs. Use `@semifold/plugin-sdk` types as the supported contract; the presence of a familiar Web API name does not imply a DOM, cookies, browser cache, or Node.js behavior.
+<Callout type="warn">
+  The embedded JavaScript engine does not enforce a hard heap memory limit. Only enable plugins whose source code you review and trust (and pin `sha256` in `.changes/config.toml`).
+</Callout>
 
-## Candidate edits, not direct writes
+## Operations plugins cannot perform
 
-`plan-edits` returns declarative file edits. For an existing file, an edit includes the SHA-256 of the bytes the plugin inspected. The host then verifies:
+Plugins are strictly read-and-plan extensions. They cannot:
 
-- target paths are valid and remain inside the repository;
-- the package and dependency named by the edit exist;
-- the edit source is consistent with the release plan;
-- current file content still matches the expected hash;
-- duplicate targets and cross-adapter conflicts do not exist;
-- the proposed edit is accepted by the normal file-edit executor.
+- Write, rename, or delete files directly (Semifold validates and applies all returned edits)
+- Execute shell commands or spawn subprocesses
+- Read environment variables or host registry/GitHub tokens
+- Create GitHub Releases or upload assets
 
-The plugin never receives a writable file handle.
-
-## Runtime and protocol failures
-
-A plugin should return structured diagnostics for expected domain failures. Semifold also turns runtime exceptions, invalid schema versions, missing operations, mismatched output operations, malformed paths, resource exhaustion, and invalid edits into plugin-scoped errors.
-
-One plugin failure stops the operation that needed it; it does not grant fallback access or silently accept a partial workspace.
-
-## What remains outside plugins
-
-The host continues to own:
-
-- changeset parsing and bump merging;
-- cross-ecosystem dependency graph validation;
-- release-channel version calculation;
-- changelog rendering;
-- registry pre-check and command execution;
-- GitHub Release and asset upload;
-- final file application and recovery reporting.
-
-This boundary keeps a custom package format extensible without turning a plugin into an unrestricted release script.
+Configure publish commands and registry pre-checks in `[resolver.<ecosystem-id>]` just like built-in ecosystems.

@@ -1,73 +1,66 @@
 ---
-title: 同步工作区配置
-description: 在软件包增加、移动或移除后安全维护 .changes/config.toml，而不覆盖发布策略。
+title: 配置同步
+description: 在新增、移动、重命名或删除软件包时增量更新 .changes/config.toml，完整保留注释与手工配置。
 ---
 
-`smif init` 负责第一次创建配置。仓库结构继续变化后，使用 `smif config sync` 重新发现软件包并局部更新 `[packages]`。
+当仓库中新增、移动、重命名或删除软件包时，运行 `smif config sync` 即可增量同步 `.changes/config.toml` 中的 `[packages]`：
 
 ```bash
 smif config sync
 ```
 
-同步使用保留格式的 TOML 修改：已有注释、字段顺序、空行、`publish` 覆盖、发布命令、附件、通道设置和 `depends-on` 会保留。新发现的软件包不会自动写入 `publish`。相同输入重复运行不会继续产生差异。
+`smif config sync` 会保格式修改原始 TOML 文件，完整保留注释、排版、字段顺序、未知字段以及手工配置（`depends-on`、`channel`、`publish`、`github-release`、`assets` 与 `[resolver.*]` 命令）。对同一工作区连续执行两次不会产生任何变更。
 
-## 默认同步行为
+## 软件包匹配规则
 
-命令比较“配置中的软件包”和“当前发现的软件包”，然后先展示计划：
+在写入 `.changes/config.toml` 前，Semifold 会按固定优先级分类全部差异：
 
-- 新发现的软件包可以加入配置；
-- 能够可靠匹配的软件包路径变化可以更新；
-- 已配置但无法发现的软件包会被报告，默认不会删除；
-- 无法安全判断的重命名、重复名称或解析错误会停止同步。
+1. **重命名（`renamed`）**：`resolver` 与规范化路径均相同，且新的清单包名全局唯一时，重命名对应的 `[packages.<id>]` 键并保留原有全部字段与注释。若仍有未消费的变更集引用旧软件包 ID，会发出警告但不会自动修改变更集文件。
+2. **移动（`moved`）**：软件包 ID 与 `resolver` 相同而路径变化时，仅更新 `path` 字段。
+3. **新增（`added`）**：仅写入最小默认字段（`path` 与 `resolver`），按软件包 ID 顺序追加，不重排已有条目。
+4. **缺失（`missing`）**：磁盘上不再存在的已配置软件包默认只做报告、不自动删除。
+5. **冲突（`conflicts`）**：同一路径或同一软件包 ID 的 `resolver` 发生变化，或出现多义匹配时，立即报错并中止写入。
 
-同步不会根据目录名称猜测跨生态依赖，也不会为新软件包自动生成 `depends-on`。这些关系需要维护者明确决定。
+## 常用选项
 
-## 用于 CI 的只读检查
+### 在 CI 中检测配置漂移（`--check`）
 
 ```bash
 smif config sync --check
 ```
 
-`--check` 不写文件。只要存在需要同步的差异就返回非零状态，适合在拉取请求中防止新增软件包遗漏配置。
+检测到配置与工作区不一致时返回非零退出码，且不修改文件。适合在 Pull Request CI 中防漏登记新包。
 
-全局 `--dry-run` 也不写文件，但用途不同：它预览完整同步计划，并不把“存在差异”当作断言失败。
+### 仅预览差异（`--dry-run`）
 
-## 删除已经移除的软件包
+```bash
+smif --dry-run config sync
+```
+
+输出完整同步计划但不写盘；与 `--check` 不同，存在漂移时仍返回成功退出码。
+
+### 清理缺失软件包（`--prune`）
 
 ```bash
 smif config sync --prune
 ```
 
-`--prune` 会删除当前无法发现的软件包配置，因此必须先确认它确实已经从仓库移除，而不是暂时解析失败或超出发现范围。`--prune` 与 `--check` 不能同时使用。
+删除磁盘上已不存在的软件包配置。为防止误删，以下情况会拒绝执行 `--prune`：
 
-删除配置也会让引用该 `PackageId` 的变更集或 `depends-on` 失效。应用后运行：
+- 同时传入 `--check`；
+- 通过 `--resolver` 排除了任一已启用的生态（清理要求全量扫描所有已启用生态）；
+- 扫描过程中出现错误或存在未解决的冲突。
 
-```bash
-smif status
-```
-
-让工作区图重新校验这些引用。
-
-## 只同步部分生态
-
-`--resolver` 可以重复指定：
+### 只同步指定生态（`--resolver`）
 
 ```bash
 smif config sync --resolver rust --resolver nodejs
 ```
 
-这只扫描指定的软件生态，适合大型仓库中的定向维护。参数值是配置中的生态 ID；插件生态也使用自己的 ID。
+仅扫描指定的已启用生态（可重复传入）。传入未在 `.changes/config.toml` 中启用的生态 ID 会直接报错。
 
-## 不要混淆迁移与同步
+## 相关命令
 
-`smif config migrate` 用于把 v0.2.x 配置中的旧字段转换为当前 TOML 契约，例如将 `version-mode` 迁移为 `channel`、把已知 snake_case 字段改为 kebab-case，并为旧 HTTP pre-check 补上 `type = "http"`。
-
-它不执行软件包发现。旧配置先迁移，再使用 `config sync` 对齐当前仓库：
-
-```bash
-smif config migrate --check
-smif config migrate
-smif config sync --check
-```
-
-完整参数和冲突关系见[配置文件命令](/zh/docs/commands/config/)。
+- 升级旧版配置字段（`version-mode`、`snake_case` 键或缺少 `type` 的 HTTP `pre-check`）：运行 `smif config migrate`。
+- 管理发布通道：运行 `smif config channel set` / `clear`。
+- 完整参数说明见 [`smif config`](/zh/docs/commands/config/)。

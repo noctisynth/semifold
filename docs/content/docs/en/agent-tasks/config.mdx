@@ -5,12 +5,12 @@ skillTask: config
 skillCommands: [config sync, config migrate, config channel set, config channel clear]
 ---
 
-Choose the operation for the configuration change:
+Choose the subcommand matching the configuration task:
 
-- For package additions, moves, renames, or removals, run `smif config sync --check`, then apply updates with `smif config sync`. Removing missing packages requires `--prune` and a complete successful discovery scan. Resolve reported conflicts before applying the update.
-- For supported legacy TOML fields, run `smif config migrate --check`, then `smif config migrate`. Migration can run before the configuration passes strict project validation. JSON configuration requires conversion separately.
-- For release channels, use `config channel set` or `config channel clear` with configured package IDs or `--all`. Review any one-time baseline bump; a successful version operation consumes it. For Node.js packages, a mismatched npm dist-tag is reported as a warning; update the publish command to match the channel.
+- **Sync packages**: Run `smif config sync --check` first, then `smif config sync`. Use `--resolver <id>` (repeatable) to limit sync to specific enabled ecosystems. Removing missing packages requires `--prune`, a complete scan of all enabled ecosystems (cannot be combined with `--check` or partial `--resolver`), and zero conflicts.
+- **Migrate older TOML**: Run `smif config migrate --check`, then `smif config migrate`. Migration works directly on raw TOML even when legacy fields (`version-mode`, `snake_case` keys, or untyped HTTP `pre-check`) fail normal config loading. JSON configuration (`config.json`) must be converted to TOML manually.
+- **Manage release channels**: Use `smif config channel set <channel>` or `smif config channel clear` with `--package <id>` (repeatable) or `--all`. `set` rejects `stable` (use `clear` to return to stable) and accepts optional `--bump preserve|patch|minor|major`, which clears automatically after the next successful `smif version`. For Node.js packages using `npm publish` without `--tag`, address the dist-tag warning before publishing.
 
-`--check` verifies the saved configuration and fails when it differs from the requested state. `--dry-run` previews changes without writing configuration. After applying an update, review the Git diff and rerun the corresponding check.
+`--check` verifies the saved file without writing and exits non-zero on drift. Global `--dry-run` previews changes without writing and exits zero. After applying updates, review `git diff` and re-run `--check`.
 
 See [configuration commands](https://semifold.noctisynth.org/docs/commands/config/) for options and examples.

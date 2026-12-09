@@ -1,0 +1,76 @@
+---
+title: Publishing & recovery
+description: Understand dependency-ordered publishing, pre-checks, GitHub Releases, assets, and how to recover safely from partial failures.
+---
+
+`smif publish` (and the publish branch of `smif ci`) builds a fresh publish plan from the current manifests, `CHANGELOG.md` files, and `.changes/config.toml`. It does not depend on deleted changesets.
+
+## How publishing runs
+
+1. **Working tree check**: Ensures the Git working tree is clean (unless `--allow-dirty` is passed).
+2. **Changelog gate**: Checks that every package has a `CHANGELOG.md` in its directory. Any package without `CHANGELOG.md` is skipped completely (`missing-changelog`). When GitHub Releases are enabled, Semifold also parses the latest changelog entry before running any publish command so malformed changelogs fail early.
+3. **Registry pre-checks**: Runs read-only `[resolver.<id>].pre-check` checks for all publishable, non-skipped packages **before** running any publish command.
+   - If a version already exists in the registry, Semifold skips that package's `prepublish` and `publish` commands (`registry-version-exists`).
+   - If any pre-check fails (network error, non-200/404 HTTP status, or non-zero command exit), `smif publish` aborts immediately before publishing anything.
+4. **Dependency-ordered execution**: Processes packages in topological order so dependencies always publish before dependents:
+   - Runs `[resolver.<id>].prepublish` commands, then `[resolver.<id>].publish` commands in the package directory.
+   - Expands `packages.<id>.assets` globs **after** the package's publish commands finish, so build artifacts generated during publishing are found.
+   - In GitHub Actions, creates a GitHub Release (`<manifest-name>-v<version>`) and uploads resolved assets when eligible.
+
+If any package fails during command execution, asset resolution, or GitHub Release creation, Semifold stops immediately and marks remaining packages as `not-started`.
+
+## Controlling registry publish vs GitHub Releases
+
+Two independent per-package fields control what happens during publishing:
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `publish` | Derived from manifest (`publish = false` in `Cargo.toml`, `"private": true` in `package.json`; `true` for Python/C++) | Controls registry pre-checks and `prepublish`/`publish` commands. Setting `publish = false` skips registry publishing. |
+| `github-release` | Matches effective `publish` value | Controls GitHub Release creation and asset upload in GitHub Actions. Set `publish = false` and `github-release = true` to distribute private binaries exclusively via GitHub Releases. |
+
+GitHub Releases are only created when running inside GitHub Actions (unless disabled via `--github-release=false`). Local `smif publish` runs never create GitHub Releases.
+
+## Pre-checks
+
+Configure `[resolver.<id>].pre-check` with either `type = "http"` or `type = "command"`:
+
+- **HTTP pre-check**: Treats HTTP `200` as already published and `404` as not yet published; all other statuses fail. Supports `retry` backoff delays in seconds (automatically retries network errors and `408`, `425`, `429`, `500`, `502`, `503`, `504`, respecting `Retry-After`) and `extra-headers`.
+- **Command pre-check**: Runs a custom executable in the package directory, writes one line of package JSON to `stdin`, and reads `{"exists": true}` or `{"exists": false}` from `stdout`.
+
+See [Configuration reference](/docs/configuration/reference/#pre-checks) for full syntax and JSON fields.
+
+## Assets
+
+List file paths or globs relative to the repository root in `packages.<id>.assets`:
+
+```toml title=".changes/config.toml"
+[packages.my-cli]
+path = "crates/my-cli"
+resolver = "rust"
+assets = ["artifacts/my-cli-*"]
+```
+
+- Globs are expanded **after** the package's publish commands succeed.
+- A missing explicit path or a glob matching zero files fails that package rather than silently uploading an incomplete release.
+
+## Recovering from partial failures
+
+Semifold never attempts to unpublish or roll back packages that already reached a registry. Instead, it prints a structured report showing every package's status (`succeeded`, `skipped`, `failed`, or `not-started`):
+
+- **Registry publish failed partway through**: Fix the credential, build, or registry issue and re-run `smif publish` (or re-run the GitHub Actions workflow). Pre-checks automatically skip versions that already published and continue from the failed package.
+- **Registry succeeded, GitHub Release failed before creation**: Re-run the CI job. Pre-checks skip the registry publish (`registry-version-exists`), and Semifold still creates the missing GitHub Release and uploads its assets.
+- **GitHub Release already created, asset upload failed**: Re-running will see the Release already exists (`already-exists`) and will **not** re-upload or overwrite assets. Fix the build/upload issue and cut a new patch version.
+
+## Previewing before publish
+
+```bash
+smif --dry-run publish
+```
+
+Under `--dry-run`, Semifold runs all read-only registry pre-checks, runs only `prepublish`/`publish` commands explicitly marked `dry-run = true`, skips all other commands, and skips GitHub Release creation and asset uploads.
+
+## Next steps
+
+- [GitHub Actions & workflow outputs](/docs/automation/github-actions/)
+- [Configuration reference](/docs/configuration/reference/)
+- [`smif publish` command reference](/docs/commands/publish/)

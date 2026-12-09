@@ -1,0 +1,65 @@
+---
+title: 版本更新与发布 Pull Request
+description: 预览发布计划、原子应用清单与变更日志改动，并自动维护发布分支与发布 Pull Request。
+---
+
+当 `.changes/` 中存在待处理的变更集时，Semifold 会计算出一份覆盖整个工作区的发布计划，并在本地预览（`smif status`）、版本更新（`smif version`）和 CI 自动化（`smif ci`）中保持完全一致。
+
+## 1. 预览发布计划
+
+随时运行 `smif status` 查看当前变更集将触发哪些发布：
+
+```bash
+smif status
+```
+
+输出结果包含：
+
+- 待处理变更集数量与受影响软件包数量
+- 12 位确定性**计划指纹（fingerprint）**（由目标版本映射与变更集 ID 计算得出）
+- 每个受影响软件包的当前版本、下一版本、提升级别与触发原因（`changeset`、`dependency` 或 `shared version`）
+- 提醒信息（例如对已处于命名通道的包请求 `minor`/`major` 提升）
+
+`smif status` 不会修改本地文件。在 GitHub Actions 中针对 `branches.base` 的 Pull Request 上运行时，它会自动创建或更新发布计划评论。
+
+## 2. 应用版本更新（`smif version`）
+
+在修改任何文件之前，`smif version` 会先完成全部规划与校验：
+
+1. 检查 Git 工作区是否干净（除非传入 `--allow-dirty`）。
+2. 校验依赖图并检测依赖环。
+3. 校验渲染后的 `branches.release` 与 `branches.base` 不同。
+4. 规划所有清单文件与 `CHANGELOG.md` 的改动，编译并验证自定义变更日志模板，检查是否存在同一文件的写入冲突。
+5. 核对所有已有文件的 SHA-256 哈希与规划时一致（新建文件则确认目标尚未存在）。
+
+全部校验通过后才执行写入：
+
+1. 通过临时文件 + 原子重命名替换所有清单文件与 `CHANGELOG.md`。
+2. 按序执行 `[resolver.<id>].post-version` 钩子命令（例如 `cargo generate-lockfile`）。
+3. **仅当全部文件写入与 `post-version` 命令均成功后**，才删除已应用的变更集并清除一次性 `channel-bump` 字段。
+
+<Callout type="info">
+  如果 `post-version` 命令失败，Semifold 会保留已写入的版本文件与全部未删除的变更集，避免丢失发布意图。修复钩子或锁文件问题后，可结合 `git status` 检查现场并重试。
+</Callout>
+
+不修改文件，仅预演文件变动与模板校验：
+
+```bash
+smif --dry-run version
+```
+
+预演模式下会跳过远程 GitHub PR 元数据查询、文件写入和变更集删除，只执行配置中显式声明 `dry-run = true` 的 `post-version` 命令。
+
+## 3. 发布分支与发布 Pull Request（`smif ci`）
+
+在 GitHub Actions 中，当包含变更集的提交合入 `branches.base` 时，`smif ci` 会自动维护发布 Pull Request：
+
+- **独立发布分支**：`branches.release` 必须与 `branches.base` 不同（可以是固定名如 `release`，也可以是模板如 `release/{{ release.plan.fingerprint }}`）。每次运行都会强制更新该分支，任何等于 `branches.base` 的静态配置或模板渲染结果都会在改动前被拒绝。
+- **自定义提交说明与 PR 标题**：可通过 `[release].commit-message` 与 `[release].pull-request-title` 使用 `release.*` 模板定制（见 [配置参考](/zh/docs/configuration/reference/#release)），默认值均为 `chore(release): bump versions`。
+- **PR 正文长度保护**：PR 正文默认以 `# Releases` 开头，按软件包 ID 顺序拼接各包的新增变更日志。当正文超过 **65,536 字节（UTF-8）**（GitHub 上限）时，Semifold 会自动切换为紧凑的版本变更摘要表，并提示审阅者在 PR 的 **Files changed** 中查看完整日志；仓库中的 `CHANGELOG.md` 仍保留完整内容。
+
+## 下一步
+
+- [按依赖发布与失败恢复](/zh/docs/workflow/publish/)
+- [发布通道](/zh/docs/versioning/release-channels/)
+- [自定义变更日志](/zh/docs/versioning/changelogs/)

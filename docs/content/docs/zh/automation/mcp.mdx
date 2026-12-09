@@ -1,0 +1,65 @@
+---
+title: MCP 服务集成
+description: 通过 stdio 启动 Semifold MCP 服务，向 AI 编辑器与助手暴露结构化变更集管理工具。
+---
+
+`smif mcp` 通过 stdio 启动 Model Context Protocol（MCP）服务，让 AI 编辑器或对话客户端能够以结构化 JSON 读写变更集，并内置乐观并发校验与预演模式。
+
+## 客户端配置
+
+在支持 MCP 的编辑器或 Agent 客户端中添加配置：
+
+```json
+{
+  "mcpServers": {
+    "semifold": {
+      "command": "smif",
+      "args": ["mcp", "--project-root", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+- 使用 `--project-root <dir>`（短参数 `-C`，别名 `--cd`）指定目标仓库，无需切换客户端工作目录。
+- 在 `mcp` 前附加全局 `--dry-run`（`smif --dry-run mcp ...`），所有写工具仍会完整校验输入与 `revision` 并返回 `"status": "planned"`，不会修改磁盘文件。
+- `stdout` 仅输出 MCP JSON-RPC 帧；诊断日志统一输出到 `stderr`。
+
+## 按次刷新与容错
+
+服务启动时不要求项目配置已就绪，而是在**每次工具调用时重新加载**项目配置与变更集目录。即使仓库尚未初始化、正在切换分支或配置文件临时存在语法错误，也只会返回单次工具级结构化错误而不会退出进程；修复配置后下一次调用即可直接生效，无需重启服务。
+
+## 可用工具
+
+| 工具 | 作用 | 主要参数 |
+| --- | --- | --- |
+| `get_changeset` | 读取单条变更集，或按 ID 排序列出全部待处理变更集 | 可选 `id` |
+| `create_changeset` | 创建新的变更集文件 | `name`、`summary`、`packages`（`[{ package, bump, tag? }]`） |
+| `update_changeset` | 全量替换已有变更集的软件包列表与摘要 | `id`、`revision`、`summary`、`packages` |
+| `delete_changeset` | 删除指定的变更集文件 | `id`、`revision` |
+
+### 并发保护与幂等规则
+
+- **乐观锁 `revision`**：每次返回都携带变更集文件的 SHA-256 `revision`。执行 `update_changeset` 和 `delete_changeset` 时必须传入最近一次读取或创建得到的 `revision`；若文件在此期间已被他人修改，调用会返回 `REVISION_MISMATCH`。
+- **幂等创建**：`create_changeset` 遇到同名且规范化内容完全一致的文件时返回 `"status": "existing"`；内容不同则返回 `CHANGESET_CONFLICT`，绝不覆盖原文件。
+- **无隐藏默认值与无重命名**：`create_changeset` 不会自动补全默认 tag（无标签时省略 `tag` 即可）。`update_changeset` 仅支持全量替换；如需重命名，请先调用 `delete_changeset` 再调用 `create_changeset`。
+- **串行原子写入**：同一服务实例内的写操作串行执行并采用原子写入，失败时不会在 `.changes/` 中残留临时 `.md` 文件。
+
+## 结构化错误码
+
+调用失败返回 `isError: true` 及结构化 JSON（包含稳定 `code`、本地化 `message` 和相关 `details`），不会中断 stdio 连接。常见错误码包括：
+
+| 错误码 | 含义 |
+| --- | --- |
+| `CHANGESET_CONFLICT` | 同名变更集已存在且内容不同 |
+| `CHANGESET_NOT_FOUND` | 指定的变更集 ID 不存在 |
+| `REVISION_MISMATCH` | 传入的 `revision` 与磁盘当前文件不一致 |
+| `GIT_UNTRUSTED_REPOSITORY` | 仓库未通过 Git `safe.directory` 所有权校验 |
+| `GIT_REPOSITORY_NOT_FOUND` | 目标目录不在 Git 仓库内 |
+| `GIT_REPOSITORY_ERROR` | 无法打开或读取本地 Git 仓库信息 |
+| `INTERNAL_ERROR` | 单次调用发生异常并已被隔离，服务可继续响应后续请求 |
+
+## 下一步
+
+- [在 Agent 中使用 Semifold](/zh/docs/agents/)
+- [变更集](/zh/docs/workflow/changesets/)
+- [`smif mcp` 命令说明](/zh/docs/commands/mcp/)

@@ -1,134 +1,120 @@
 ---
-title: Install Semifold
-description: Install the latest published Semifold CLI and verify that the smif command is available.
+title: Installation
+description: Install the Semifold CLI using the shell installer, PowerShell, npm, or Cargo.
 ---
 
-The published command is available as both `smif` and `semifold`. This documentation uses the shorter `smif` form.
+Semifold ships as a standalone binary (`semifold`) and as a package on npm and crates.io (providing both `smif` and `semifold`). Throughout this documentation, `smif` and `semifold` refer to the same CLI—if you install with the standalone shell or PowerShell script, run `semifold` (or add a shell alias for `smif`).
 
-Unless you need to reproduce an older environment, install the latest release. The installation scripts query GitHub Releases and select the newest published stable binary release whose tag matches `semifold-vX.Y.Z`. They do not use the repository-wide `latest` pointer, which may refer to another package in the Semifold monorepo.
+## Install the CLI
 
-## Recommended: installation script
+<Tabs groupId="install-method" items={['macOS / Linux', 'Windows (PowerShell)', 'npm', 'Cargo']} persist>
+  <Tab value="macOS / Linux">
+    Downloads the latest stable binary release for your platform into `~/.local/bin/semifold`:
 
-<Tabs items={['macOS / Linux', 'Windows PowerShell']}>
-  <Tab>
+    ```bash
+    curl -fsSL https://semifold.noctisynth.org/install/install.sh | sh
+    ```
 
-```bash
-curl -L https://semifold.noctisynth.org/install/install.sh | sh
-```
+    Pin a specific version or choose a custom install directory:
 
-The script installs to `$HOME/.local/bin` by default. If that directory is not already on `PATH`, add it in your shell configuration.
+    ```bash
+    curl -fsSL https://semifold.noctisynth.org/install/install.sh | sh -s -- 0.3.5
+    curl -fsSL https://semifold.noctisynth.org/install/install.sh | sh -s -- --dir "$HOME/bin" 0.3.5
+    ```
 
+    Make sure `~/.local/bin` (or your custom directory) is in `PATH`, then verify:
+
+    ```bash
+    semifold --version
+    ```
   </Tab>
-  <Tab>
 
-```powershell
-irm https://semifold.noctisynth.org/install/install.ps1 | iex
-```
+  <Tab value="Windows (PowerShell)">
+    Downloads the latest stable Windows binary into `$HOME\.local\bin\semifold.exe`:
 
-The script installs to `%USERPROFILE%\.local\bin` by default. Add that directory to `PATH` if necessary.
+    ```powershell
+    irm https://semifold.noctisynth.org/install/install.ps1 | iex
+    ```
 
+    Pin a specific version or choose a custom install directory:
+
+    ```powershell
+    $installer = Join-Path $env:TEMP 'semifold-install.ps1'
+    irm https://semifold.noctisynth.org/install/install.ps1 -OutFile $installer
+    & $installer -Version 0.3.5 -InstallDir "$HOME\bin"
+    ```
+
+    Add the install directory to your user `PATH`, open a new terminal, and verify:
+
+    ```powershell
+    semifold --version
+    ```
   </Tab>
-</Tabs>
 
-To change the installation directory, pass an argument to the downloaded script:
+  <Tab value="npm">
+    Requires Node.js 20 or newer. Installs prebuilt native bindings for macOS, Windows, and glibc Linux (`x64` and `arm64`) and provides both `smif` and `semifold`:
 
-<Tabs items={['macOS / Linux', 'Windows PowerShell']}>
-  <Tab>
+    ```bash
+    npm install --global @semifold/cli
+    ```
 
-```bash
-curl -L https://semifold.noctisynth.org/install/install.sh | \
-  sh -s -- --install-dir "$HOME/bin"
-```
+    Verify the installation:
 
+    ```bash
+    smif --version
+    ```
   </Tab>
-  <Tab>
 
-```powershell
-& ([scriptblock]::Create((irm https://semifold.noctisynth.org/install/install.ps1))) `
-  -InstallDir "$HOME\bin"
-```
+  <Tab value="Cargo">
+    Builds from source using the Rust toolchain and installs both `smif` and `semifold`:
 
-  </Tab>
-</Tabs>
+    ```bash
+    cargo install semifold
+    ```
 
-## Install a specific version
+    Verify the installation:
 
-Pass a version only when you need to reproduce a particular environment. Both `0.3.1` and `v0.3.1` resolve to the `semifold-v0.3.1` GitHub Release:
-
-<Tabs items={['macOS / Linux', 'Windows PowerShell']}>
-  <Tab>
-
-```bash
-curl -L https://semifold.noctisynth.org/install/install.sh | \
-  sh -s -- 0.3.1
-```
-
-  </Tab>
-  <Tab>
-
-```powershell
-& ([scriptblock]::Create((irm https://semifold.noctisynth.org/install/install.ps1))) `
-  -Version 0.3.1
-```
-
-  </Tab>
-</Tabs>
-
-Prerelease versions are never selected by the default installation. Pass the complete prerelease version explicitly when one is required.
-
-## Package-manager alternatives
-
-Choose the registry already trusted in your environment:
-
-<Tabs items={['Cargo', 'npm', 'PyPI']}>
-  <Tab>
-
-```bash
-cargo install semifold
-```
-
-Use an up-to-date stable Rust toolchain when compiling from source. The prebuilt CLI and npm packages do not require Rust. For this repository's Bun workspaces and N-API artifact generation on Windows, use a filesystem with directory-link and hard-link support, such as NTFS; these tools cannot create their required links on exFAT. This does not prevent the prebuilt Semifold CLI from accessing shared repositories there.
-
-  </Tab>
-  <Tab>
-
-```bash
-npm install --global @semifold/cli
-```
-
-  </Tab>
-  <Tab>
-
-```bash
-pipx install semifold
-```
-
+    ```bash
+    smif --version
+    ```
   </Tab>
 </Tabs>
 
-The npm package requires Node.js 20 or newer. It installs a platform-specific N-API binding for macOS, Windows, or glibc-based Linux on x64 and arm64. Linux musl distributions are not supported by this package yet; use the installation script or Cargo there.
+<Callout type="info">
+  Pre-release versions can be installed explicitly by passing the full version string (for example, `0.3.0-rc.6` to the shell installer, `@semifold/cli@0.3.0-rc.6` to npm, or `cargo install semifold --version 0.3.0-rc.6`).
+</Callout>
 
-## Verify the command
+## Install for AI coding agents
 
-Open a new shell after changing `PATH`, then run:
+If you use an AI coding agent in your terminal, you can install the Semifold skill alongside the CLI so the agent discovers version-matched instructions offline:
 
 ```bash
-smif --version
+smif skill export --output ~/.agents/skills/semifold
 ```
 
-If the command prints the installed Semifold version without an error, the installation is ready.
+Or install it via `skills`:
 
-You can now continue to [your first release](/docs/getting-started/first-release/) or read [what Semifold manages](/docs/introduction/) first.
-
-## Git repositories and shared drives
-
-Semifold uses the embedded Rust `gix` library for local repository discovery, status checks, history, and release commits. These operations do not require a Git executable. Ownership checks remain enabled: explicitly authorize shared repositories in protected system or global Git configuration, for example:
-
-```ini
-[safe]
-    directory = E:/Projects/*
+```bash
+npx skills add noctisynth/semifold --skill semifold
 ```
 
-On Linux, use the mounted path, such as `/shared/projects/*`. Exact repository paths, `*`, and empty entries that reset earlier trust settings are also supported. A repository cannot grant itself trust through its local config. The gix directory-prefix rule also includes a repository at the prefix directory itself; keep the configured root limited to repositories you trust. Semifold does not change your global Git configuration.
+See [Using Semifold with agents](/docs/agents/) for MCP and Markdown documentation options.
 
-`smif ci` still uses libgit2 for remote push. Its push preflight can reject a shared repository that local gix operations accept when only a directory wildcard is configured. This check runs before release files or refs change. Ordinary `status`, `version`, `publish`, and MCP operations do not use that push adapter. See [CI](/docs/commands/ci/) for the workflow boundary. Configured publish commands, credential helpers, and attribute filters may require their own external tools.
+## Git repository ownership checks
+
+Semifold enforces Git's `safe.directory` ownership rules before opening a repository. If you run Semifold inside a container, CI workspace, or shared drive owned by another user, mark the repository or its parent directory as safe:
+
+```bash
+git config --global --add safe.directory /path/to/repo
+# or trust all repositories inside a shared directory:
+git config --global --add safe.directory /path/to/workspaces/*
+```
+
+<Callout type="warn">
+  In automated `smif ci` runs that push a release branch, configure the exact repository path in `safe.directory` rather than a `/*` wildcard if the workspace owner differs from the runner user.
+</Callout>
+
+## Next steps
+
+- [Make your first release](/docs/getting-started/first-release/)
+- [Adopt an existing monorepo](/docs/getting-started/adopt-existing-monorepo/)

@@ -1,31 +1,28 @@
 ---
-title: MCP tools
-description: Start the stdio MCP server that exposes safe, revision-aware changeset CRUD tools.
+title: MCP server (mcp)
+description: Run Semifold's stdio Model Context Protocol server for structured changeset CRUD operations.
 ---
 
-`smif mcp` starts a JSON-RPC MCP server on standard input and output. It is intended for a configured MCP client, not for an interactive terminal session.
+`smif mcp` starts a Model Context Protocol (MCP) server over stdio exposing structured tools to read, create, update, and delete changesets.
 
 ```bash
-smif mcp
+smif mcp --project-root /path/to/repo
 ```
 
-By default, Semifold locates the project from the current directory. If the MCP client does not start the server from the repository, use `--project-root /path/to/repository` to select the repository root explicitly. Project loading is lazy so one invalid tool request does not terminate the server.
+## Options
 
-## Published tools
+| Option | Description |
+| --- | --- |
+| `-C`, `--project-root <DIR>` (alias `--cd`) | Target repository directory. Defaults to the current working directory; never mutates the caller's process working directory. |
 
-| Tool | Input | Behavior |
-| --- | --- | --- |
-| `get_changeset` | optional `id` | Lists changesets or returns one record with its SHA-256 revision. |
-| `create_changeset` | `name`, `packages`, `summary` | Idempotently creates the requested changeset. |
-| `update_changeset` | `id`, expected `revision`, `packages`, `summary` | Replaces content only when the caller's revision still matches. |
-| `delete_changeset` | `id`, expected `revision` | Deletes only the exact revision the caller inspected. |
+Global `--dry-run` (`smif --dry-run mcp ...`) validates all write tool calls and returns `"status": "planned"` without modifying files on disk.
 
-Each package input contains `package`, `bump` (`patch`, `minor`, or `major`), and an optional `tag`. Responses use schema version 1 and return structured status or error data.
+## Tools & behavior
 
-## Concurrency and safety
+- **Available tools**: `get_changeset`, `create_changeset`, `update_changeset`, `delete_changeset`.
+- **Fresh project load per call**: The server starts immediately without requiring valid config up front and reloads `.changes/config.toml` on every tool call, so fixing a broken config takes effect without restarting the server.
+- **Optimistic concurrency**: `update_changeset` and `delete_changeset` require the SHA-256 `revision` from the latest `get_changeset` or `create_changeset` response; stale revisions fail with `REVISION_MISMATCH`.
+- **Idempotency & atomicity**: `create_changeset` returns `"status": "existing"` for identical content and `CHANGESET_CONFLICT` for differing content. Writes execute sequentially with atomic replacement.
+- **Stream separation**: `stdout` carries MCP JSON-RPC frames exclusively; logs go to `stderr`. Unexpected errors inside a tool call are isolated as `INTERNAL_ERROR` tool results so the server keeps serving subsequent requests.
 
-Mutation tools are serialized. Update and delete use optimistic SHA-256 revisions to reject stale callers, tool panics are isolated, invalid arguments return structured errors, and a following request can continue on the same server.
-
-The global `--dry-run` changes mutation tools into validated previews without writing changeset files.
-
-Repository discovery and changeset tools use the same local gix trust policy as the CLI. Repository access failures return `GIT_ACCESS_DENIED`, missing repositories return `PROJECT_NOT_FOUND`, and other Git loading failures return `PROJECT_GIT_ERROR`, with the underlying diagnostic retained.
+See the [MCP server integration guide](/docs/automation/mcp/) for client setup snippets, input shapes, and full error codes.

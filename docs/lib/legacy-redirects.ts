@@ -10,44 +10,44 @@ export const legacyGuideRedirects = {
     zh: '/zh/docs/getting-started/first-release/',
   },
   'guide/commands/init': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/commands/init/',
+    zh: '/zh/docs/commands/init/',
   },
   'guide/commands/commit': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/commands/commit/',
+    zh: '/zh/docs/commands/commit/',
   },
   'guide/commands/status': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/commands/status/',
+    zh: '/zh/docs/commands/status/',
   },
   'guide/commands/version': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/commands/version/',
+    zh: '/zh/docs/commands/version/',
   },
   'guide/commands/publish': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/commands/publish/',
+    zh: '/zh/docs/commands/publish/',
   },
   'guide/commands/ci': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/commands/ci/',
+    zh: '/zh/docs/commands/ci/',
   },
   'guide/commands/mcp': {
-    en: '/docs/reference/cli/',
-    zh: '/zh/docs/reference/cli/',
+    en: '/docs/automation/mcp/',
+    zh: '/zh/docs/automation/mcp/',
   },
   'guide/configuration/config-file': {
-    en: '/docs/introduction/',
-    zh: '/zh/docs/introduction/',
+    en: '/docs/configuration/reference/',
+    zh: '/zh/docs/configuration/reference/',
   },
   'guide/configuration/resolvers': {
-    en: '/docs/introduction/',
-    zh: '/zh/docs/introduction/',
+    en: '/docs/workspace/package-discovery/',
+    zh: '/zh/docs/workspace/package-discovery/',
   },
   'guide/advanced/changeset-format': {
-    en: '/docs/introduction/',
-    zh: '/zh/docs/introduction/',
+    en: '/docs/workflow/changesets/',
+    zh: '/zh/docs/workflow/changesets/',
   },
 } as const;
 

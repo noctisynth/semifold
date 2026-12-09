@@ -1,185 +1,202 @@
 ---
 title: 配置参考
-description: 逐项说明当前 .changes/config.toml 配置结构中的字段、默认值和职责。
+description: .changes/config.toml 全部字段、发布前检查、生命周期命令、插件注册与模板变量的完整参考。
 ---
 
-Semifold 读取 `.changes/config.toml` 中的 TOML 配置。字段名使用 kebab-case。JSON 配置和未知字段不属于受支持的配置契约。
+Semifold 从 `.changes/config.toml` 或 `.changesets/config.toml` 读取配置。`config.json` 会返回不支持格式错误。所有字段均使用 `kebab-case`，运行时不接受 `snake_case`（旧配置请用 `smif config migrate` 迁移）。未知的 TOML 字段加载时会被忽略，并在 `smif config sync` 时原样保留。
 
 ## `[branches]`
-
-| 字段 | 类型 | 必需 | 含义 |
-| --- | --- | --- | --- |
-| `base` | 字符串 | 是 | 日常开发与发布准备开始的基础分支。 |
-| `release` | 严格 MiniJinja 模板字符串 | 是 | 由自动化维护版本修改和发布拉取请求的分支；最终结果不能等于 `base`。 |
-
-发布分支由发布自动化接管：`smif ci` 会强制更新该分支，并从它创建或刷新指向 `base` 的 Pull Request。Semifold 不会把 `release = "main"` 解释为 trunk release 策略。固定发布分支必须与 `base` 不同，模板渲染结果也必须落在其他分支。相同的固定分支名会在读取配置时被拒绝；相同的模板结果会在修改版本文件、分支或远端 ref 之前被拒绝。
-
-不含模板语法的值会保持为固定分支名。需要按当前版本决定生成分支时，可以使用 `release.plan.fingerprint`、`release.plan.common_version`，或通过稳定 `PackageId` 读取 `release.plan.packages["<PackageId>"].next_version`：
 
 ```toml
 [branches]
 base = "main"
-release = 'release/v{{ release.plan.packages["semifold"].next_version }}'
+release = "release"
 ```
 
-模板使用严格变量检查。引用的软件包不在本次发布集合，或计划中的软件包没有共同版本时，渲染会失败而不是生成含糊的分支名。
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `base` | string | 是 | 基础合入分支字面量名称（如 `main`）。 |
+| `release` | string | 是 | 由 `smif ci` 维护的独立发布分支，可为固定名称或使用 `release.*` 的严格 MiniJinja 模板（如 `release/{{ release.plan.fingerprint }}`）。 |
+
+静态值与模板渲染后的 `branches.release` 都必须与 `branches.base` 不同。非法分支名或与 `base` 相同的值会在修改任何文件或分支前报错。
 
 ## `[release]`
 
-可选的严格 MiniJinja 模板可以定制发布分支上的提交消息及其 Pull Request 标题：
+可选的工作区级发布提交与 Pull Request 标题模板：
 
 ```toml
 [release]
 commit-message = "chore(release): {{ release.plan.fingerprint }}"
-pull-request-title = 'chore(release): {{ release.plan.packages["semifold"].next_version }}'
+pull-request-title = "chore(release): bump versions"
 ```
 
-| 字段 | 类型 | 默认值 | 含义 |
+| 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `commit-message` | 严格 MiniJinja 模板字符串 | `chore(release): bump versions` | 完整的 Git 提交消息；允许渲染为多行。 |
-| `pull-request-title` | 严格 MiniJinja 模板字符串 | `chore(release): bump versions` | GitHub Pull Request 标题；渲染结果必须是非空单行文本。 |
-
-两个模板只暴露与 `branches.release` 相同的 `release.*` 上下文。省略字段或整个分区即可保留默认行为；`smif init` 和 `smif config sync` 不会自动写入这个可选分区。无效模板会在修改版本文件或消费变更集之前失败。
+| `commit-message` | string | `"chore(release): bump versions"` | 严格 MiniJinja 模板（`release.*` 作用域），渲染结果必须非空。 |
+| `pull-request-title` | string | `"chore(release): bump versions"` | 严格 MiniJinja 模板（`release.*` 作用域），渲染结果必须为非空单行文本。 |
 
 ## `[tags]`
 
-变更集标签到变更日志标题的映射：
+将可选的变更集标签映射到 `CHANGELOG.md` 的分组标题：
 
 ```toml
 [tags]
-feat = "新增功能"
-fix = "问题修复"
+feat = "New Features"
+fix = "Bug Fixes"
 ```
 
-变更集使用的每个标签都必须在这里存在。标签不会选择发布通道。
+标签只用于分组变更日志，不影响版本号或发布通道。未指定标签的变更归入 `Changes`。
 
 ## `[changelog]`
 
-| 字段 | 类型 | 默认值 | 含义 |
-| --- | --- | --- | --- |
-| `template` | 字符串 | 内置模板 | 渲染完整版本发布块的 MiniJinja 模板。 |
-| `changeset-template` | 字符串 | 内置模板 | 渲染一条变更集内容的 MiniJinja 模板。 |
-
-`smif init` 会写入内置模板，方便直接发现和修改。替换完整发布模板时，必须保留 Semifold 识别版本所需的稳定标记。
-
-## `[packages.<PackageId>]`
+可选的工作区级严格 MiniJinja 字符串模板：
 
 ```toml
-[packages.web]
-path = "packages/web"
-resolver = "nodejs"
-publish = false
+[changelog]
+template = """..."""
+changeset-template = """..."""
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `template` | string | 渲染单个软件包的完整发布区块；省略则使用内置默认模板。 |
+| `changeset-template` | string | 渲染单条变更集条目；省略则使用内置默认模板。 |
+
+- 两个模板在修改任何文件之前完成编译与校验（含 `--dry-run`），输出均不能为空。
+- Semifold 会自动为自定义区块包裹 `<!-- semifold:release version=... -->` 与 `<!-- semifold:release:end -->`。**不要在模板中自行输出这些标记**，否则校验会失败。
+- 完整示例与变量列表见 [变更日志](/zh/docs/versioning/changelogs/)。
+
+## `[packages.<id>]`
+
+`[packages]` 下的每个子表定义一个软件包，表键即为全仓库唯一的**软件包 ID**。
+
+```toml
+[packages.my-cli]
+path = "crates/my-cli"
+resolver = "rust"
 channel = "rc"
-channel-bump = "minor"
-depends-on = ["native-core"]
+depends-on = ["my-core"]
+publish = true
 github-release = true
-assets = [
-  "dist/*.wasm",
-  { path = "dist/cli", name = "semifold-linux-x64" },
-]
+assets = ["artifacts/my-cli-*"]
 ```
 
-| 字段 | 类型 | 默认值 | 含义 |
+| 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | 路径 | 必需 | 相对于仓库根目录的软件包路径。 |
-| `resolver` | 软件生态 ID | 必需 | 该软件包使用的内置适配器或已注册插件。 |
-| `publish` | 布尔值 | 清单或插件发现结果 | 是否让 Semifold 对该软件包执行 registry pre-check 与发布命令。缺省时不写入配置。 |
-| `channel` | 字符串 | `stable` | 稳定通道，或 `rc`、`beta` 等命名发布通道。 |
-| `channel-bump` | `preserve`、`patch`、`minor` 或 `major` | 无 | 下一次进入命名通道时使用的一次性稳定基线提升方式。 |
-| `depends-on` | `PackageId` 数组 | `[]` | 清单文件无法表达的补充内部依赖关系。 |
-| `github-release` | 布尔值 | 公开软件包为 `true`；私有软件包为 `false` | 覆盖 GitHub Release 创建策略。 |
-| `assets` | 字符串或 `{ path, name }` 数组 | `[]` | 上传到该软件包 GitHub Release 的文件或 glob。 |
+| `path` | string | 是 | 相对仓库根目录的路径，使用 `/` 分隔（根目录写 `.`），不能指向仓库外。 |
+| `resolver` | string | 是 | 内置生态（`rust`、`nodejs`、`python`、`cpp`）或已注册插件的生态 ID。 |
+| `channel` | string | 否 | 发布通道名（`alpha`、`beta`、`rc` 等）。省略或写 `"stable"` 表示稳定版；不允许空字符串。 |
+| `channel-bump` | string | 否 | 由 `smif config channel set --bump` 写入的一次性基准提升策略（`preserve`、`patch`、`minor`、`major`）。首次从稳定版进入命名通道时生效，在 `smif version` 与全部 `post-version` 命令成功后自动清除。 |
+| `depends-on` | string[] | 否 | 显式声明依赖的软件包 ID 列表（可同生态或跨生态）。被依赖方发布时始终触发至少一次 `patch` 升级。 |
+| `publish` | boolean | 否 | 覆盖原生清单的可发布标识（如 `Cargo.toml` 的 `publish = false`、`package.json` 的 `"private": true`），仅控制软件包仓库检查与发布命令。 |
+| `github-release` | boolean | 否 | 控制在 GitHub Actions 中是否创建 GitHub Release，默认与生效的 `publish` 值一致。 |
+| `assets` | string[] | 否 | 上传到 GitHub Release 的相对路径或通配符列表。在该包发布命令**成功之后**才展开；显式文件缺失或通配符无匹配会报错。 |
 
-旧的 `version-mode` 字段仍可读取，以便完成配置迁移。新配置应使用 `channel`。
+## Resolver 配置
 
-`publish` 是生态无关的显式覆盖。`publish = false` 可以阻止 Python、C++ 或内部工具进入软件包仓库流程；`publish = true` 可以覆盖 Rust `publish = false`、Node.js `private: true` 或插件返回的私有标识。覆盖只改变 Semifold 的有效发布资格，不会改写原生清单，也不会绕过 `cargo publish`、`npm publish` 等工具自身的限制。
-
-缺省的 `github-release` 策略基于覆盖后的有效发布资格：可发布软件包默认创建，私有软件包默认不创建。显式 `github-release = true` 或 `false` 仍可以单独覆盖代码托管平台行为。
-
-## `[plugins.<ecosystem-id>]`
-
-```toml
-[plugins."com.example.game"]
-path = "plugins/game.js"
-sha256 = "64-lowercase-hex-characters"
-allowed-origins = ["https://api.example.com"]
-```
-
-| 字段 | 类型 | 默认值 | 含义 |
-| --- | --- | --- | --- |
-| `path` | 路径 | 必需 | 相对于仓库根目录的一份已打包 ESM 文件。 |
-| `sha256` | 字符串 | 无 | 可选的小写 SHA-256 内容锁。 |
-| `allowed-origins` | HTTPS 来源数组 | `[]` | 插件可以通过 `fetch` 访问的精确来源。路径、通配符、凭据和非 HTTPS 来源都会被拒绝。 |
-
-插件导出的元数据还会单独声明 `read-patterns`。只有元数据声明和宿主校验同时允许时，文件读取才会成功。
-
-## `[resolver.<ecosystem-id>]`
-
-即使软件包发现和版本修改来自插件，解析器配置仍然负责实际发布行为。
-
-| 字段 | 类型 | 默认值 | 含义 |
-| --- | --- | --- | --- |
-| `pre-check` | HTTP 或命令对象 | 无 | 检查目标软件包版本是否已经存在。 |
-| `prepublish` | 命令数组 | `[]` | 在该软件生态的发布命令之前执行。 |
-| `publish` | 命令数组 | `[]` | 把软件包发布到软件包仓库。 |
-| `post-version` | 命令数组 | `[]` | 软件包与变更日志修改写入后执行。 |
-
-### HTTP 版本检查
+在 `[resolver.<id>]` 下按生态配置发布前检查与生命周期命令（`<id>` 可为内置生态或插件生态 ID）：
 
 ```toml
 [resolver.rust.pre-check]
 type = "http"
 url = "https://crates.io/api/v1/crates/{{ package.name }}/{{ package.version }}"
-extra-headers = { User-Agent = "Example release automation" }
-retry = [2, 5, 15]
+retry = [2, 5, 15, 30]
+
+[[resolver.rust.post-version]]
+command = "cargo"
+args = ["generate-lockfile"]
+dry-run = true
+
+[[resolver.rust.prepublish]]
+command = "cargo"
+args = ["check"]
+dry-run = true
+
+[[resolver.rust.publish]]
+command = "cargo"
+args = ["publish"]
 ```
 
-HTTP 状态 `200` 表示版本存在，`404` 表示不存在，其他状态都会让检查失败。`retry` 是可重试失败的等待秒数，也可以与有上限的 `Retry-After` 响应配合。
+### Pre-check
 
-### 命令形式的版本检查
+#### HTTP 检查（`type = "http"`）
 
-```toml
-[resolver.internal.pre-check]
-type = "command"
-command = "./scripts/version-exists"
-args = ["--json-lines"]
-extra-env = { REGISTRY = "internal" }
-```
-
-命令在被检查的软件包目录中运行。stdin 接收单行 `PublishPackageContext` JSON，并以换行结束；stdout 必须严格只包含一行 `{"exists": true}` 或 `{"exists": false}`。
-
-命令无法启动、非零退出、无效 JSON 或额外的非空 stdout 内容都会让预检失败。stderr 继承用于诊断。命令 pre-check 在普通发布和全局 `--dry-run` 中都会执行，因此脚本必须只读且可以安全重复运行。
-
-### 命令条目
-
-```toml
-[[resolver.nodejs.publish]]
-command = "npm"
-args = ["publish", "--provenance", "--access", "public", "--tag", "rc"]
-extra-env = { NPM_CONFIG_PROVENANCE = "true" }
-stdout = "inherit"
-stderr = "inherit"
-dry-run = false
-```
-
-| 字段 | 类型 | 默认值 | 含义 |
+| 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `command` | 字符串 | 必需 | 不经过 shell 展开的可执行文件。 |
-| `args` | 字符串数组 | `[]` | 直接传给可执行文件的参数。 |
-| `extra-env` | 字符串映射 | `{}` | 额外环境变量。不要把凭据写进提交到仓库的配置。 |
-| `stdout` / `stderr` | `inherit`、`pipe` 或 `null` | `inherit` | 子进程输出策略。 |
-| `dry-run` | 布尔值 | `false` | 是否明确允许该命令在 `--dry-run` 预演中运行。 |
+| `type` | `"http"` | 必填 | HTTP 检查类型标识。 |
+| `url` | string | 必填 | 使用发布作用域 `package.*` 变量渲染的请求地址。 |
+| `retry` | integer[] | `[]`（`smif init` 写入 `[2, 5, 15, 30]`） | 秒级重试退避间隔数组。对网络传输错误以及 HTTP `408`、`425`、`429`、`500`、`502`、`503`、`504` 自动重试，并优先遵守 `Retry-After` 响应头。 |
+| `extra-headers` | table | `{}` | 附加请求头（字符串键值）。Semifold 默认注入 `User-Agent`，可在 `extra-headers` 中大小写不敏感地覆盖。请求头绝不会输出到错误日志。 |
 
-Semifold 不会解释 `args` 中的 shell 操作符；需要管道或复合 shell 行为时，请把逻辑放进单独的脚本。
+HTTP `200` 判定为版本已存在，`404` 判定为尚未发布，其余状态会直接中止发布流程。
 
-## 模板变量
+#### 命令检查（`type = "command"`）
 
-软件包仓库 URL 和配置命令可以使用软件包作用域的模板上下文。常见值包括：
+```toml
+[resolver.custom.pre-check]
+type = "command"
+command = "./scripts/check-version"
+args = []
+```
 
-| 变量 | 含义 |
-| --- | --- |
-| `{{ package.name }}` | 清单名称或软件包仓库名称。 |
-| `{{ package.version }}` | 正在检查或发布的版本。 |
-| `{{ package.path }}` | 相对于仓库根目录的软件包路径。 |
+在普通 `publish` 与 `--dry-run` 下均在软件包目录执行：
 
-变更日志模板会收到更丰富的结构化上下文。请把变更日志定制与软件包仓库命令配置分开，并使用 `smif status` 和 `smif version --dry-run` 验证修改。
+- **stdin**：写入单行 JSON 并附带 `\n`，包含字段：
+  ```json
+  {
+    "id": "my-pkg",
+    "name": "my-pkg",
+    "ecosystem": "rust",
+    "version": "1.2.0",
+    "tag": "my-pkg-v1.2.0",
+    "path": "crates/my-pkg",
+    "private": false
+  }
+  ```
+- **stdout**：必须仅返回单行 JSON `{"exists": true}` 或 `{"exists": false}`。
+- **stderr**：继承终端输出，便于排障。
+- **退出码**：必须为 `0`；非零退出、非法 JSON 或多余输出均视为检查失败。
+
+### 生命周期命令（`post-version`、`prepublish`、`publish`）
+
+每条命令均以对象数组元素（`[[resolver.<id>.<phase>]]`）声明，直接执行可执行文件而不经过 Shell（不会解析 `&&` 或管道，除非显式调用 Shell）：
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `command` | string | 必填 | 可执行文件名或路径。 |
+| `args` | string[] | `[]` | 参数列表。 |
+| `extra-env` | table | `{}` | 附加环境变量（`KEY = "value"`）。 |
+| `stdout` | `"inherit"` \| `"null"` | `"inherit"` | 标准输出策略。 |
+| `stderr` | `"inherit"` \| `"null"` | `"inherit"` | 标准错误策略。 |
+| `dry-run` | boolean | `false` | 设为 `true` 时，在全局 `--dry-run` 下仍会执行该命令。 |
+
+- `post-version` 在 `smif version` 写入清单与变更日志后按包执行，**不渲染模板变量**。
+- `prepublish` 与 `publish` 在 `smif publish` 期间于软件包目录执行，`args` 与 `extra-env` 的值支持发布作用域模板渲染。
+
+## `[plugins.<ecosystem-id>]`
+
+注册仓库内的 JavaScript 生态插件：
+
+```toml
+[plugins."com.example.engine"]
+path = "plugins/engine.js"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+allowed-origins = ["https://registry.example.com"]
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| 表键（`<ecosystem-id>`） | string | 是 | 小写 ASCII 点分段标识（每段以字母开头、字母或数字结尾，中间允许 `-`，总长 ≤ 128 字节），不得覆盖 `rust`、`nodejs`、`python`、`cpp`。 |
+| `path` | string | 是 | 相对仓库根的单文件 `.js` ESM 插件路径（≤ 1 MiB）。 |
+| `sha256` | string | 否 | 可选 64 位小写十六进制 SHA-256 摘要，配置后加载前严格校验。 |
+| `allowed-origins` | string[] | 否 | 允许插件通过 `fetch` 访问的精确 HTTPS 源（`https://host[:port]`）；默认为空（拒绝一切网络访问）。 |
+
+## 模板变量参考
+
+所有模板均采用 MiniJinja 严格模式：引用未定义变量（包括在多包版本不一致时引用 `release.plan.common_version`）会立即报错。
+
+| 作用域 | 适用位置 | 可用变量 |
+| --- | --- | --- |
+| **工作区发布** | `branches.release`、`[release].commit-message`、`[release].pull-request-title` | `release.plan.packages`（按软件包 ID 索引的映射）、`release.plan.changesets`（变更集 ID 列表）、`release.plan.common_version`（仅当所有发布包目标版本相同时存在）、`release.plan.fingerprint`、`release.repository`、`release.ci` |
+| **单包发布** | `[resolver.<id>].pre-check.url`、`prepublish` 与 `publish` 的 `args` / `extra-env` | `package.id`、`package.name`、`package.ecosystem`、`package.version`、`package.tag`、`package.path`、`package.private`、`repository`、`ci` |
+| **变更日志** | `[changelog].template`、`[changelog].changeset-template` | 工作区 `release.*` + 版本 `package.*` + `changesets`、`sections`、`dependency_updates`、`section`、`changeset` —— 详见 [变更日志可用变量](/zh/docs/versioning/changelogs/#可用模板变量) |

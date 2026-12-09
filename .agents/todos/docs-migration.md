@@ -1,14 +1,8 @@
-# 文档站内容补全、质量门禁与 Rspress 清理
+# 文档站质量门禁与 Rspress 遗留清理
 
 对应规范：[双语文档站与 Agent 文档入口](../specs/documentation.md)
 
 ## 未完成项
-
-### 双语内容补全（`docs/content/docs/{en,zh}`，保持零 fallback 与双语 parity）
-
-- [ ] 补齐 `workflow/` 任务指南（changesets、preview-release、version、release-pull-request、publish、recover-failures）。
-- [ ] 补齐 `versioning/` 与详细 `configuration/` 专题（bump rules、release channels、changelog templates、publish hooks、pre-checks、templates）。
-- [ ] 补齐 `automation/` 专题（GitHub Actions、workflow outputs、当前 MCP changeset CRUD）。
 
 ### 质量门禁增强（`docs/package.json` `check`）
 

@@ -1,96 +1,88 @@
 ---
 title: Glossary
-description: The repository, package, versioning, and publishing terms used throughout Semifold.
+description: Key Semifold terms for workspaces, packages, changesets, versioning, and publishing.
 ---
 
-Use this page when a Semifold term is unfamiliar or when two similar concepts need to be distinguished.
-
-## Repository and packages
+## Repository & Workspace
 
 ### Monorepo
 
-A Git repository that contains more than one independently versioned package or project. A **polyglot monorepo** contains packages from multiple language ecosystems.
+A single Git repository containing multiple packages, often across more than one language or package ecosystem.
 
 ### Workspace
 
-The set of packages Semifold manages as one dependency graph. Semifold builds this graph from package manifests, built-in ecosystem adapters, repository-local plugins, and explicit `depends-on` relationships.
+The set of packages configured in `.changes/config.toml` (or `.changesets/config.toml`) together with the internal dependency relationships between them.
 
 ### Package
 
-One versioned unit in the workspace. A package has a stable `PackageId`, a manifest name, a version, a path, an ecosystem, and a publishability state.
+A versioned unit discovered from a native manifest—such as a Rust crate, an npm package, a Python package, a CMake project, or a plugin-defined package.
 
-### PackageId
+### Package ID
 
-The stable identifier used as a key under `[packages]` in `.changes/config.toml` and in changesets. It does not have to equal the name published to a registry.
+The unique key under `[packages.<id>]` in `.changes/config.toml`. Changesets, `depends-on`, CLI `--package` flags, and release outputs always reference packages by their Package ID.
 
-```toml
-[packages.web-bindings]
-path = "packages/web"
-resolver = "nodejs"
-```
-
-Here, `web-bindings` is the `PackageId`; the `name` in `package.json` may be different.
+A Package ID often matches the manifest package name, but can differ—for example, when a Rust crate and a Node.js package share the same manifest name (`rust-core` vs `nodejs-core`).
 
 ### Manifest
 
-The ecosystem-specific file that describes a package. Examples include `Cargo.toml`, `package.json`, `pyproject.toml`, `CMakeLists.txt`, and `vcpkg.json`.
+The native file where an ecosystem declares a package's name, version, and dependencies, such as `Cargo.toml`, `package.json`, `pyproject.toml`, `setup.cfg`, `CMakeLists.txt`, or `vcpkg.json`.
 
-## Ecosystems and extension
+### Ecosystem & Resolver
 
-### Ecosystem
+An **ecosystem** is a language or packaging system (`rust`, `nodejs`, `python`, `cpp`, or a custom plugin ID). In `.changes/config.toml`, each package selects its ecosystem through the `resolver` field, and ecosystem-wide publish settings live under `[resolver.<id>]`.
 
-A package format and its surrounding version and publishing conventions, such as Cargo/crates.io or npm. Semifold identifies each ecosystem with a stable ID such as `rust`, `nodejs`, or `com.example.game`.
+### Ecosystem plugin
 
-### Adapter and resolver
+A repository-local single-file JavaScript module that teaches Semifold how to discover, inspect, and plan version edits for a package format outside the four built-in ecosystems.
 
-An **adapter** is the implementation boundary that discovers packages, reads their versions and dependencies, and plans manifest edits. The configuration uses the historical name `resolver` to select an ecosystem and to define its publish commands and registry pre-check.
-
-### Plugin
-
-A repository-local, single-file JavaScript implementation of an ecosystem adapter. A plugin can discover and inspect packages and plan version edits. It cannot write files, run commands, access host credentials, publish packages, or create Forge releases.
-
-## Versioning
+## Changesets & Planning
 
 ### Changeset
 
-A small Markdown file under `.changes/` that records which `PackageId` values changed, their requested version bump, their changelog category, and a human-readable summary.
+A Markdown file stored in `.changes/` (or `.changesets/`) that declares which packages should bump, their bump levels (`patch`, `minor`, `major`), optional changelog tags, and a summary of the change.
 
 ### Bump level
 
-The requested version increase: `patch`, `minor`, or `major`. Dependency propagation and release-channel rules may increase or add package bumps after the direct changesets are read.
+The Semantic Versioning increment requested for a package: `patch`, `minor`, or `major`. When multiple changesets target the same package, Semifold applies the highest requested level.
 
 ### Changelog tag
 
-A label such as `feat` or `fix` that chooses a changelog section. A tag categorizes a change; it does not select a release channel.
+An optional key mapped in `[tags]` (for example, `feat = "New Features"`) that chooses which section a changeset entry appears under in `CHANGELOG.md`. Tags only organize changelog entries; they do not affect versions or release channels.
 
 ### Release channel
 
-The publishing state of a package, such as `stable`, `rc`, or `beta`. Named channels affect version encoding and, for Node.js, should be paired with the corresponding npm dist-tag.
+The release stream configured on a package via `channel` (for example, `alpha`, `beta`, or `rc`). Omitting `channel` selects the default `stable` channel. See [Release channels](/docs/versioning/release-channels/).
+
+### Dependency propagation
+
+The automatic inclusion of a dependent package in a release (with at least a `patch` bump) when one of its internal dependencies releases a new version. Propagation happens automatically for incompatible Rust runtime `[dependencies]` and for any explicit `depends-on` edge.
+
+### `depends-on`
+
+An optional list of Package IDs on `[packages.<id>]` declaring explicit dependencies—typically across ecosystems—that cannot be read from native manifests. Whenever a dependency listed in `depends-on` releases, the dependent package receives at least a `patch` bump and publishes after it.
+
+### Shared version
+
+A group of Rust workspace crates that inherit `[workspace.package].version` via `version.workspace = true`. Any release triggered by one member updates the shared root version and includes every member of the group in the release plan.
 
 ### Release plan
 
-The immutable result displayed by `smif status`: target versions, reasons, dependency propagation, planned file edits, and a fingerprint. `smif version` computes and applies the same release decision from the same repository state.
+The calculated set of packages to release, their current and next versions, bump levels, reasons (`changeset`, `dependency`, `shared version`), and topological order. `smif status` previews this plan; `smif version --dry-run` also previews the file edits that will be applied; `smif version` applies them.
 
 ## Publishing
 
-### Publish plan
+### Post-version hooks
 
-The ordered work Semifold derives after versions and changelogs have been written. It contains registry checks, prepublish and publish commands, package ordering, and optional Forge work.
+Commands configured under `[resolver.<id>].post-version` that run after version files and changelogs are updated (for example, `cargo generate-lockfile` to refresh `Cargo.lock`). Changesets are deleted only after all `post-version` hooks succeed.
+
+### Pre-check
+
+A read-only check configured under `[resolver.<id>].pre-check` (HTTP or command) that runs before publishing to test whether a target version already exists in a registry, so already-published packages are safely skipped on retry.
 
 ### Registry
 
-The package service that stores published versions, such as crates.io, npm, or PyPI. Semifold can run an HTTP or command pre-check before executing a package's publish command.
+A package distribution service such as crates.io, npm, or PyPI, configured through `[resolver.<id>]` publish commands and pre-checks.
 
-### Forge
+### Release pull request
 
-A source-hosting and release service. Semifold currently integrates with GitHub Releases and release assets independently from registry publishing.
-
-### Dry run
-
-A preview execution selected with `--dry-run`. File, registry, and Forge mutations are skipped. Read-only registry pre-checks still run, and a configured command runs only when it explicitly has `dry-run = true`.
-
-## Where to continue
-
-- [Understand Semifold](/docs/introduction/) for the complete product model.
-- [Configuration overview](/docs/configuration/overview/) for how these concepts appear in `.changes/config.toml`.
-- [Plugin system](/docs/plugins/overview/) for custom ecosystem support.
+The pull request maintained automatically by `smif ci` from the configured release branch into the base branch, containing updated manifests, changelogs, and removed changesets. Merging it starts publishing.

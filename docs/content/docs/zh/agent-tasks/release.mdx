@@ -1,36 +1,35 @@
 ---
 title: 准备与执行发布
-description: 使用 GitHub Actions 或手动流程发布，并从部分失败中恢复。
+description: 通过 GitHub Actions 或手动流程完成版本更新、发布与部分失败恢复。
 skillTask: release
 skillCommands: [status, version, publish, ci]
 ---
 
-## GitHub Actions
+## GitHub Actions 自动发布
 
-使用生成的 GitHub Actions 工作流时：
+使用 Semifold GitHub Actions 工作流的仓库：
 
-1. 创建变更集，并用 `smif status` 检查计划。
-2. 将改动合并到配置的基础分支。`smif ci` 准备并维护发布 PR。
-3. 检查并合并发布 PR，由 CI 发布已准备的版本。
+1. 创建变更集并用 `smif status` 核对发布计划。
+2. 将改动合入 `branches.base`。`smif ci` 会应用版本更新、写出 `semifold-version` 工作流输出、强制推送 `branches.release` 并维护发布 Pull Request。
+3. 审查并合入发布 Pull Request。`smif ci` 检测到无待处理变更集后，按依赖顺序发布软件包、创建 GitHub Release 并写出 `semifold-publish` 工作流输出。
 
-此流程在 CI 中完成版本更新和发布。`ci` 只在 GitHub Actions 中运行，并跳过配置基础分支之外的分支。有待处理变更集时准备发布 PR，没有待处理变更集时执行发布。渲染后的发布分支必须不同于基础分支。
+`smif ci` 仅在 GitHub Actions 的 `branches.base` 上执行（其他分支自动跳过）。合入前需确认已配置软件包仓库凭据与 GitHub 仓库工作流权限。
 
 ## 手动发布
 
-使用手动发布工作流时：
+采用手动发布的仓库：
 
-1. 检查配置的 hook、pre-check 和工作区差异。
-2. 预览 `smif version --dry-run`，再运行 `smif version`。该操作更新包版本、适用的内部依赖约束和变更日志，并消费变更集。
-3. 检查生成的差异，运行仓库检查，并提交版本改动。
-4. 预览 `smif publish --dry-run`，再运行 `smif publish`。
+1. 检查配置的钩子、发布前检查、软件包仓库凭据与 `git status`。
+2. 先运行 `smif --dry-run version` 预览，再运行 `smif version` 更新清单与变更日志、执行 `post-version` 钩子并删除已应用的变更集。
+3. 审查 `git diff`、运行测试并提交版本改动。
+4. 先运行 `smif --dry-run publish` 预览，再运行 `smif publish` 发布。
 
-`--allow-dirty` 将现有工作区改动纳入操作。明确允许 dry run 的配置命令可在预览中执行，发布预检也可能访问软件包仓库。
+本地执行 `smif publish` 不会创建 GitHub Release（GitHub Release 仅在 GitHub Actions 中自动执行）。仅当明确需要包含本地未提交改动时才传 `--allow-dirty`。注意 `smif publish` 会跳过目录下缺少 `CHANGELOG.md` 的软件包。
 
-## 恢复失败的发布
+## 发布失败恢复
 
-- 版本准备期间的计划或校验失败会保留原有包文件和变更集。post-version hook 失败可能留下已应用的改动和保留的变更集。检查差异、修复 hook，再按报告的恢复步骤重试。
-- 发布使用版本文件和变更日志。检查各包的 `succeeded`、`failed`、`skipped` 或 `not-started` 状态及失败阶段。软件包仓库中已存在的版本会跳过发布。启用 GitHub Release 时仍可创建缺失的 Release；已有 Release 不会在重试时自动补传缺失附件。
-- CI 失败时，检查报告中的准备、推送或发布 PR 阶段，以及对应文件或远端结果，再重试。
-- status 评论写入和 changelog 元数据失败可能报告警告；发布 PR 操作和发布失败会停止对应操作。
+- **版本更新失败**：前置校验或模板渲染失败时不会改动任何文件与变更集。若 `post-version` 钩子失败，已写入的版本文件与全部变更集都会保留——先看 `git status`，修复钩子后再重试。
+- **发布中途失败**：查看每个软件包的 `succeeded`、`skipped`、`failed`、`not-started` 状态与失败阶段。修复后直接重跑 `smif publish`（或 CI 任务），发布前检查会自动跳过已入库的版本。若软件包已入库但 GitHub Release 尚未创建，重试仍会补建；若 Release 已创建但附件上传失败，重试不会补传附件，请修复后发布新版本。
+- **CI 与 GitHub API 错误**：PR 评论写入失败与可选的变更日志 PR 元数据查询失败仅作警告降级；发布 PR、推送与发布失败会中止命令并标明失败操作。
 
-详细命令行为见[版本更新](https://semifold.noctisynth.org/zh/docs/commands/version/)、[发布](https://semifold.noctisynth.org/zh/docs/commands/publish/)、[CI](https://semifold.noctisynth.org/zh/docs/commands/ci/)和[状态](https://semifold.noctisynth.org/zh/docs/commands/status/)。
+详见 [应用版本更新](https://semifold.noctisynth.org/zh/docs/commands/version/)、[发布软件包](https://semifold.noctisynth.org/zh/docs/commands/publish/)、[持续集成](https://semifold.noctisynth.org/zh/docs/commands/ci/) 与 [预览发布计划](https://semifold.noctisynth.org/zh/docs/commands/status/)。

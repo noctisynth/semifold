@@ -1,0 +1,4 @@
+{
+  "title": "Release Workflow",
+  "pages": ["changesets", "version-and-release-pr", "publish"]
+}

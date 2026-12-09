@@ -1,73 +1,66 @@
 ---
-title: Synchronize workspace configuration
-description: Maintain .changes/config.toml after packages are added, moved, or removed without overwriting release policy.
+title: Configuration sync
+description: Keep .changes/config.toml synchronized as packages are added, moved, renamed, or removed without losing custom settings.
 ---
 
-`smif init` creates configuration once. As repository structure changes, use `smif config sync` to discover packages again and update `[packages]` locally.
+When your repository gains, moves, renames, or removes packages, run `smif config sync` to update `[packages]` in `.changes/config.toml` incrementally.
 
 ```bash
 smif config sync
 ```
 
-Synchronization edits TOML while preserving formatting. Existing comments, field order, blank lines, `publish` overrides, publish commands, assets, channels, and `depends-on` values remain intact. Newly discovered packages do not receive an automatic `publish` field. Repeating the command with the same input produces no further diff.
+`smif config sync` edits the TOML document in place and preserves comments, formatting, field order, unknown fields, and hand-maintained settings (`depends-on`, `channel`, `publish`, `github-release`, `assets`, and `[resolver.*]` commands). Running it twice on an unchanged workspace produces no diff.
 
-## Default synchronization behavior
+## How packages are matched
 
-The command compares configured packages with current discovery and shows a plan before applying it:
+Semifold classifies differences deterministically before touching `.changes/config.toml`:
 
-- newly discovered packages can be added to configuration;
-- package path changes can be updated when the match is reliable;
-- configured packages that are no longer discovered are reported but not removed by default;
-- ambiguous renames, duplicate names, and parse failures stop synchronization.
+1. **Renamed** (`same resolver + same path`): When a package's manifest name changes to a globally unique ID, Semifold renames its `[packages.<id>]` table and preserves all custom fields and comments. If pending changesets still reference the old Package ID, Semifold prints a warning rather than rewriting your changesets.
+2. **Moved** (`same Package ID + same resolver`): Updates only the `path` field.
+3. **Added**: Appends new packages with minimal fields (`path` and `resolver`) sorted by Package ID, without reordering existing tables.
+4. **Missing**: Reports configured packages that are no longer discovered on disk, but keeps them in `.changes/config.toml` unless `--prune` is passed.
+5. **Conflicts**: Stops without writing if a path or ID changes its ecosystem (`resolver`), or if multiple packages match ambiguously.
 
-Synchronization never guesses cross-ecosystem dependencies from directory names and does not create `depends-on` for new packages. Those relationships require an explicit maintainer decision.
+## Common options
 
-## Read-only checks in CI
+### Check for drift in CI (`--check`)
 
 ```bash
 smif config sync --check
 ```
 
-`--check` writes nothing and returns a non-zero status whenever configuration needs synchronization. It is suitable for preventing an unconfigured package from entering a pull request.
+Exits non-zero if `.changes/config.toml` is out of sync with the workspace, without modifying any files. Use `--check` in pull request CI to catch newly added packages before merge.
 
-Global `--dry-run` also writes nothing, but serves a different purpose: it previews the complete synchronization plan and does not treat drift as an assertion failure.
+### Preview changes (`--dry-run`)
 
-## Remove packages that are gone
+```bash
+smif --dry-run config sync
+```
+
+Displays the full sync plan without modifying `.changes/config.toml` and exits zero even when drift exists.
+
+### Remove missing packages (`--prune`)
 
 ```bash
 smif config sync --prune
 ```
 
-`--prune` removes configuration for packages that cannot currently be discovered. Confirm that each package was deliberately removed rather than temporarily invalid or outside a discovery boundary. `--prune` conflicts with `--check`.
+Deletes tables for packages that are no longer discovered on disk. To prevent accidental deletions, `--prune` is rejected if:
 
-Removing configuration may invalidate changesets or `depends-on` entries that reference its `PackageId`. After applying the change, run:
+- `--check` is also passed;
+- `--resolver` excludes any enabled ecosystem (pruning requires a complete scan of all enabled ecosystems);
+- any ecosystem discovery fails or reports a conflict.
 
-```bash
-smif status
-```
-
-to validate those references through the workspace graph.
-
-## Synchronize selected ecosystems
-
-`--resolver` is repeatable:
+### Sync specific ecosystems (`--resolver`)
 
 ```bash
 smif config sync --resolver rust --resolver nodejs
 ```
 
-Only the selected ecosystems are scanned, which is useful for targeted maintenance in a large repository. Values are ecosystem IDs from configuration; a plugin ecosystem uses its own ID as well.
+Limits discovery to the specified enabled ecosystems (repeatable). Passing a resolver ID that is not enabled in `.changes/config.toml` returns an error.
 
-## Migration and synchronization are different
+## Related commands
 
-`smif config migrate` converts legacy v0.2.x fields to the current TOML contract. It can replace `version-mode` with `channel`, rename known snake_case fields to kebab-case, and add `type = "http"` to a legacy HTTP pre-check.
-
-It does not perform package discovery. Migrate old configuration first, then synchronize it with the repository:
-
-```bash
-smif config migrate --check
-smif config migrate
-smif config sync --check
-```
-
-See [Configuration commands](/docs/commands/config/) for the complete options and conflicts.
+- Upgrading older configuration syntax (`version-mode`, `snake_case` keys, or untyped HTTP `pre-check`): run `smif config migrate`.
+- Managing release channels: run `smif config channel set` / `clear`.
+- Full command options: [`smif config`](/docs/commands/config/).

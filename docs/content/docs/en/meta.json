@@ -3,13 +3,16 @@
   "pages": [
     "index",
     "introduction",
+    "getting-started",
+    "workflow",
+    "workspace",
+    "versioning",
+    "automation",
+    "plugins",
+    "configuration",
+    "commands",
     "agents",
     "agent-tasks",
-    "getting-started",
-    "workspace",
-    "concepts",
-    "commands",
-    "plugins",
-    "configuration"
+    "concepts"
   ]
 }

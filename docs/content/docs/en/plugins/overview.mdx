@@ -1,75 +1,64 @@
 ---
-title: Plugin system
-description: Extend Semifold to package formats beyond the four built-in ecosystems.
+title: Ecosystem plugins
+description: Support custom or proprietary package formats using sandboxed, repository-local JavaScript plugins and @semifold/plugin-sdk.
 ---
 
-Semifold's plugin system lets a repository teach Semifold how to discover, inspect, and version packages from another ecosystem. The result participates in the same workspace dependency graph, changesets, version propagation, configuration synchronization, and release workflow as a built-in package.
-
 <Availability status="released">
-  The ecosystem plugin system is available since Semifold v0.3.0.
+  Available since Semifold v0.3.0 with `@semifold/plugin-sdk`.
 </Availability>
 
-## When to write a plugin
+When your repository uses a manifest format outside the four built-in ecosystems (Rust, Node.js, Python, and C++), you can add a repository-local JavaScript plugin.
 
-Use a plugin when the repository contains a real package format that Rust, Node.js, Python, or C++ adapters do not understand. A plugin is appropriate when Semifold needs to:
+## What plugins do
 
-- find package manifests and stable package IDs;
-- read current versions and package-to-package dependencies;
-- distinguish package-local and shared version sources;
-- update versions and internal requirements without losing manifest structure.
+A plugin handles three read-and-plan operations for its custom ecosystem ID:
 
-Do not write a plugin merely to customize `cargo publish`, `npm publish`, or another release command. Publish commands, registry checks, GitHub Releases, and assets remain normal `[resolver.<id>]` and package configuration.
+1. **`discover`**: Scan allowed repository files and return discovered packages.
+2. **`inspect`**: Read a configured package's current version, manifest name, publishability, and internal manifest dependencies.
+3. **`plan-edits`**: Compute updated manifest contents from the repository's planned versions.
 
-## One adapter contract
+Semifold handles everything else—dependency graph ordering, version calculation, changelog generation, atomic file writes, registry pre-checks, publish commands, and GitHub Releases—using the same rules as built-in ecosystems.
 
-A plugin exports schema-v1 metadata and one default async entrypoint. Semifold calls three operations:
+## Runtime & packaging model
 
-| Operation | Input | Required output |
-| --- | --- | --- |
-| `discover` | Project root | Complete package inspections for every package found by the plugin. |
-| `inspect` | One configured package location | The current package inspection. |
-| `plan-edits` | Workspace snapshots, released package IDs, and target versions | Candidate file edits with expected file state and an edit source. |
+- **Single-file JavaScript ESM**: Plugins run inside Semifold's embedded JavaScript engine. Runtime `import` statements, TypeScript transpilation, remote URLs, and registry downloads are not supported—bundle your plugin into one `.js` file committed in the repository.
+- **Exports**: Named export `metadata` declaring the plugin's ecosystem ID, protocol schema version (`1`), and file read patterns, plus a default synchronous or asynchronous function `(request, host) => response`.
+- **SemVer versions**: Plugin package versions use strict Semantic Versioning.
+- **Capability sandbox**: Plugins have no unrestricted filesystem, environment variable, subprocess, or network access. They can only read repository files matching `metadata['read-patterns']` and make HTTPS requests to origins listed in `allowed-origins`.
+- **Integrity pinning**: Optional `sha256` locking in `.changes/config.toml` verifies the plugin file digest before execution.
 
-Each package inspection includes its `PackageId`, manifest name, semantic version, version source, ecosystem ID, path, publishability, and manifest dependencies. The host resolves manifest names to stable package IDs and builds the cross-ecosystem graph.
+## Configuration
 
-## Repository-local and authenticated
-
-Plugins are registered by stable ecosystem ID:
+Register the plugin under `[plugins.<ecosystem-id>]`, then reference that ecosystem ID in `[packages.<id>]` and `[resolver.<ecosystem-id>]`:
 
 ```toml title=".changes/config.toml"
-[plugins."com.example.game"]
-path = "plugins/game.js"
-sha256 = "64-lowercase-hex-characters"
+[plugins."com.example.engine"]
+path = "plugins/engine.js"
+# sha256 = "optional-64-char-lowercase-hex-digest"
+allowed-origins = []
 
-[packages.engine]
+[packages.game-engine]
 path = "engine"
-resolver = "com.example.game"
+resolver = "com.example.engine"
 
-[resolver."com.example.game"]
+[[resolver."com.example.engine".publish]]
+command = "./scripts/publish-engine.sh"
+args = ["{{ package.version }}"]
 ```
 
-The path must stay inside the repository. An optional SHA-256 pin authenticates the exact plugin file before it is loaded. Registry entries are sorted by ecosystem ID, so behavior does not depend on discovery order.
+## TypeScript SDK (`@semifold/plugin-sdk`)
 
-## Capability-scoped runtime
+Install `@semifold/plugin-sdk` as a dev dependency to author plugins in TypeScript with exact protocol types, response helpers (`definePluginMetadata`, `definePlugin`, `createPluginSuccess`, `createPluginFailure`, `createPluginDiagnostic`), and type definitions matching the sandbox's `host`, `fetch`, and `URL` surface:
 
-The embedded Boa runtime starts with no project-file or network access. Metadata explicitly lists readable glob patterns, and configuration explicitly lists exact HTTPS origins. The runtime exposes only the supported `host.listFiles`, `host.readText`, `fetch`, and `URL` subsets.
-
-A plugin cannot:
-
-- write files directly;
-- start child processes or publish commands;
-- read registry or Forge credentials from the host;
-- create GitHub Releases or upload assets;
-- use Node.js built-ins, a DOM, or runtime module loading.
-
-Semifold validates plugin metadata, responses, diagnostics, paths, dependencies, expected hashes, edit conflicts, and resource budgets before applying any candidate edit.
-
-## SDK and bundling status
-
-`@semifold/plugin-sdk` provides TypeScript wire types and response builders generated from the Rust schema. Its runtime declarations describe the actual Boa `fetch`, `URL`, and file-host surface instead of pretending browser or Node.js APIs exist.
+```bash
+npm install --save-dev @semifold/plugin-sdk
+```
 
 <Availability status="planned">
-  A companion Vite plugin for producing one ESM file and rejecting unsupported imports or globals is not implemented. For the first release, use your existing bundler and verify that the configured output is one ESM file with no runtime imports.
+  A companion Vite bundler plugin for automated single-file checks is planned. Until then, bundle your TypeScript source into a single runtime-import-free `.js` ESM file with your existing bundler (such as `bun build`, `esbuild`, or `rollup`).
 </Availability>
 
-Continue with [write a plugin](/docs/plugins/quick-start/) or read the [capability and security model](/docs/plugins/capabilities/).
+## Next steps
+
+- [Plugin quick start](/docs/plugins/quick-start/)
+- [Sandbox capabilities & limits](/docs/plugins/capabilities/)

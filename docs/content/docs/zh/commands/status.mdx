@@ -1,42 +1,38 @@
 ---
-title: 发布状态
-description: 在不修改软件包文件、变更日志和变更集的情况下，计算整座仓库的版本决定。
+title: 预览发布计划（status）
+description: 使用 smif status 预览待发布软件包版本、触发原因与计划指纹，或在 GitHub Actions 中维护 PR 评论。
 ---
 
-`smif status` 是变更集与版本修改之间的只读检查点。
+`smif status` 根据待处理变更集计算整个工作区的发布计划并打印预览表格，不会修改任何本地文件。
 
 ```bash
 smif status
 ```
 
-## 它会计算什么
+输出包含：
 
-Semifold 把已配置软件包加载成一张依赖图，合并请求的版本提升级别，应用发布通道与依赖传播规则，并展示：
+- 待处理变更集数量、受影响软件包数量与 12 位确定性计划指纹
+- 每个受影响软件包的当前版本、目标版本、提升级别与触发原因（`changeset`、`dependency` 或 `shared version`）
+- 相关提醒（如对已处于命名通道的软件包请求非 `patch` 升级）
 
-- 每个受影响软件包的当前版本和目标版本；
-- `.changes/add-api.md` 这样的直接原因；
-- 因依赖或共享版本传播而加入的软件包；
-- 警告和一段确定性的 12 位计划指纹。
+`smif status` 与 `smif version` 计算出的计划完全一致。
 
-相同仓库输入下，[`smif version`](/zh/docs/commands/version/) 会重新计算同一项版本决定。`status` 不持久化计划，也不会修改清单、变更日志、配置或变更集。
+## 参数选项
 
-## 拉取请求评论
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-c`, `--comment` | `true` | 在 GitHub Actions 中针对 `branches.base` 的 PR 上运行时自动发表或更新预览评论；在 CI 之外自动忽略。传 `--comment=false` 可在 CI 中关闭评论。 |
 
-```bash
-smif status --comment
-```
+## GitHub Actions 中的 PR 评论
 
-`--comment` 把状态报告写成 GitHub 拉取请求评论，只能在预期的持续集成环境使用。`smif init` 生成的状态工作流会调用这条路径。
+在指向 `branches.base` 的 GitHub Actions `pull_request` 事件中运行（需要 `GITHUB_TOKEN` 与 `GITHUB_EVENT_PATH`）：
 
-启用全局 `--dry-run` 后，Semifold 可以收集并渲染评论预览所需的只读事实，但绝不会创建或更新 Pull Request 评论。
+- 通过 GitHub PR Files API（含完整分页）识别当前 PR 新增或改动的变更集，浅克隆环境下同样准确。
+- 借助隐藏标记原位刷新 Semifold 自己的评论，不会重复刷屏。
+- 当前 PR 未新增变更集时，会附注说明合入后工作流仍会发布已完成版本准备但尚未入库的包。
+- 全局 `--dry-run` 仅做只读查询与预览，不写入 PR 评论。
 
-如果 GitHub 拒绝创建或更新评论，发布计划仍然有效，`status` 也会成功完成。警告会展示失败的操作、GitHub API 状态与消息、GitHub 返回的文档链接，并为 `403 Forbidden` 响应提供权限检查提示。
+### 错误处理
 
-如果软件包、目标版本或原因错误，应修改变更集或依赖配置，不要手工改软件包版本来掩盖问题。
-
-
-## GitHub 错误诊断
-
-GitHub 操作失败时会显示失败操作、HTTP 状态、API 消息，以及可用的校验详情和文档链接。客户端错误保留底层错误链。这些信息无需开启 `--debug`，GitHub token 会被遮蔽。403 会按操作提供权限检查提示，但不会将原因一律断定为权限不足。
-
-评论和变更文件查询（包括分页）失败时会显示详细原因。创建或更新评论失败仍为警告，不影响已经生成的发布计划。
+- 缺少 `GITHUB_TOKEN`/`GITHUB_EVENT_PATH`，或查询 PR 文件/现有评论失败时，命令返回非零退出码。
+- 创建或更新 PR 评论失败时输出结构化警告并保持 `0` 退出码。诊断格式见 [GitHub 错误诊断](/zh/docs/automation/github-actions/#5-github-错误诊断)。

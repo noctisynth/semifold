@@ -1,0 +1,65 @@
+---
+title: Version & release pull requests
+description: Preview release plans, apply manifest and changelog edits atomically, and maintain release branches and pull requests.
+---
+
+Once one or more changesets exist in `.changes/`, Semifold calculates a single workspace-wide release plan and uses it consistently for previewing (`smif status`), local versioning (`smif version`), and automated release pull requests (`smif ci`).
+
+## 1. Previewing the release plan
+
+Run `smif status` at any time to see what pending changesets will release:
+
+```bash
+smif status
+```
+
+The output reports:
+
+- Number of pending changesets and affected packages
+- A deterministic 12-character **plan fingerprint** derived from the planned `(package, next_version)` pairs and changeset IDs
+- Each affected package's current version, next version, bump level, and release reasons (`changeset`, `dependency`, or `shared version`)
+- Warnings (such as a `minor`/`major` bump requested on a package already in a named pre-release channel)
+
+`smif status` never writes files locally. Inside GitHub Actions on pull requests targeting `branches.base`, it posts or updates a release preview comment automatically.
+
+## 2. Applying versions (`smif version`)
+
+Before editing any file, `smif version` completes all planning and validation:
+
+1. Verifies the Git working tree is clean (unless `--allow-dirty` is passed).
+2. Validates the dependency graph and checks for dependency cycles.
+3. Validates that the rendered `branches.release` differs from `branches.base`.
+4. Computes every manifest and `CHANGELOG.md` edit, renders and validates any custom changelog templates, and checks that no two edits target the same file with conflicting content.
+5. Verifies each existing file's SHA-256 hash matches what was read during planning (and that newly created files do not already exist).
+
+Only after every check passes does Semifold write changes:
+
+1. Atomically replaces all modified manifests and `CHANGELOG.md` files (using temporary files and atomic rename).
+2. Runs configured `[resolver.<id>].post-version` commands sequentially (for example, `cargo generate-lockfile`).
+3. Deletes applied changeset files and consumes any one-time `channel-bump` fields—**only after all file edits and `post-version` hooks succeed**.
+
+<Callout type="info">
+  If a `post-version` command fails, Semifold keeps the written version files and leaves all changesets intact so nothing is lost. Fix the hook or lockfile issue, inspect `git status`, and re-run after reverting or resolving the failure.
+</Callout>
+
+Preview file edits and template rendering without writing files:
+
+```bash
+smif --dry-run version
+```
+
+Under `--dry-run`, Semifold skips remote GitHub PR metadata lookups, skips file writes and changeset removal, and runs only `post-version` commands explicitly configured with `dry-run = true`.
+
+## 3. Release branches and pull requests (`smif ci`)
+
+In GitHub Actions, `smif ci` automates the release pull request whenever commits with pending changesets land on `branches.base`:
+
+- **Dedicated release branch**: `branches.release` must always be a separate branch from `branches.base` (for example, `release` or a template like `release/{{ release.plan.fingerprint }}`). Semifold force-updates this branch on each run and rejects any configuration or rendered branch name that equals `branches.base`.
+- **Custom commit message & PR title**: Configure `[release].commit-message` and `[release].pull-request-title` with strict templates using `release.*` variables (see [Configuration reference](/docs/configuration/reference/#release)). Both default to `chore(release): bump versions`.
+- **PR body size protection**: Semifold renders the PR body with `# Releases` followed by each package's new changelog section sorted by Package ID. If the full body exceeds **65,536 UTF-8 bytes** (GitHub's limit), Semifold automatically replaces the body with a compact version summary table and directs reviewers to the full changelogs in the PR's **Files changed** tab—the committed `CHANGELOG.md` files remain untouched.
+
+## Next steps
+
+- [Publishing & failure recovery](/docs/workflow/publish/)
+- [Release channels](/docs/versioning/release-channels/)
+- [Customizing changelogs](/docs/versioning/changelogs/)

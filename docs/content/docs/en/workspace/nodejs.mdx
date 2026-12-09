@@ -1,62 +1,41 @@
 ---
-title: Node.js workspaces
-description: Current support for package.json, npm and pnpm workspaces, dependency prefixes, and private packages.
+title: Node.js
+description: Discovery, npm/pnpm workspace support, dependency version updates, and publishing for Node.js packages.
 ---
 
-The built-in Node.js adapter uses `package.json` as the package fact source and supports npm-style `workspaces` together with `pnpm-workspace.yaml`.
+Semifold supports single-package repositories, npm workspaces (`package.json` `workspaces`), and pnpm workspaces (`pnpm-workspace.yaml`).
 
-## Package discovery
+## Discovery & publishability
 
-Semifold reads these declarations from the project root:
+- Requires a root `package.json`. When both `pnpm-workspace.yaml` and `package.json` `workspaces` exist, `pnpm-workspace.yaml` takes precedence.
+- A package missing `"version"` is treated as `0.0.0` during discovery and gets a `"version"` field inserted on its first `smif version` run. An explicit but invalid version string fails validation.
+- Reads `"private": true`: private packages skip npm pre-checks and publish commands by default unless overridden with `publish = true` in `.changes/config.toml`.
+- Named [release channels](/docs/versioning/release-channels/) encode as standard SemVer (for example, `1.2.0-rc.0`).
 
-- `workspaces` in the root `package.json`;
-- `packages` in `pnpm-workspace.yaml`.
+## Internal dependencies & manifest edits
 
-In workspace mode, the root `package.json` is also inspected and discovered as a package. Without a workspace declaration, the root `package.json` is read as one package.
+- Internal dependencies across `dependencies`, `devDependencies`, `peerDependencies`, and `optionalDependencies` all participate in publish ordering.
+- Native Node.js manifest dependencies do not trigger automatic version propagation; add explicit `depends-on` in `.changes/config.toml` when a dependent package should always release alongside an internal dependency.
+- During `smif version`, Semifold updates `"version"` and changed internal dependency specs while preserving JSON key order and writing standard formatted JSON with a trailing newline:
+  - Range prefixes such as `^` and `~` are preserved (for example, `"^0.1.0"` → `"^0.2.0"`).
+  - Exact versions update directly (`"0.1.0"` → `"0.2.0"`).
+  - Workspace protocol specs such as `"workspace:*"` stay intact.
 
-The manifest `name` is used for dependency matching. An explicit `version` must be valid semver. A template package with no `version` is read as `0.0.0`, and its first version operation inserts the target version.
+## Publishing & npm dist-tags
 
-`private: true` disables registry publishing by default, but optional package configuration `publish` can override the effective eligibility used by Semifold. `publish = true` does not remove `private` from `package.json`, so the default `npm publish` command may still reject it. A private package continues to participate in version plans, dependency ordering, and file edits.
+Configure `[resolver.nodejs]` for your package manager (`npm`, `bun`, or `pnpm`) and registry:
 
-## Dependency inspection
+```toml title=".changes/config.toml"
+[resolver.nodejs.pre-check]
+type = "http"
+url = "https://registry.npmjs.org/{{ package.name }}/{{ package.version }}"
+retry = [2, 5, 15, 30]
 
-The adapter reads:
+[[resolver.nodejs.publish]]
+command = "npm"
+args = ["publish", "--access", "public"]
+```
 
-- `dependencies`;
-- `devDependencies`;
-- `peerDependencies`;
-- `optionalDependencies`.
+When publishing a package on a named channel (such as `alpha` or `rc`), add `--tag <channel>` to `npm publish` so pre-releases do not overwrite the `latest` dist-tag on npm. `smif config channel set` warns when a Node.js package uses `npm publish` without `--tag`.
 
-A dependency that matches another Node.js manifest name in the workspace enters the shared topological order. These npm constraints do not currently trigger automatic dependent releases because npm ranges cannot be approximated with Cargo's constraint rules.
-
-If a Node.js package must rebuild or republish whenever an internal dependency releases, add `depends-on` to its Semifold package configuration.
-
-## Version and dependency edits
-
-When editing `package.json`, Semifold validates the complete document with a JSON parser, preserves existing object key order, writes standard indentation, and keeps one trailing newline. It does not promise to retain original whitespace that a standard JSON parser cannot represent.
-
-When an internal dependency target must be updated, common declaration intent is retained:
-
-- `workspace:*` remains `workspace:*`;
-- `workspace:^` and `workspace:~` keep their respective prefixes;
-- ordinary `^` and `~` ranges keep their prefixes.
-
-Use `smif version --dry-run` to inspect the exact diff before applying it, especially for historically hand-formatted `package.json` files.
-
-## Release channels and npm tags
-
-Configuration such as `channel = "rc"` controls the version calculated by Semifold, but does not rewrite `npm publish` arguments in a shared resolver. A package on a named channel should configure a matching `--tag` explicitly so a prerelease does not enter npm's default `latest` tag.
-
-`smif config channel set` warns when an affected Node.js resolver lacks an explicit `--tag`, but it does not choose or edit the tag for you.
-
-## Publishing
-
-Registry pre-check, prepublish, and publish commands come from `[resolver.nodejs]`. Semifold runs them in dependency order after unified preflight.
-
-A package with `private: true` skips registry preflight and publish commands. GitHub Releases are disabled by default as well, but package-level `github-release = true` can enable one independently.
-
-## Current boundaries
-
-- Only root `package.json.workspaces` and `packages` in `pnpm-workspace.yaml` are built-in workspace entry points. Package-manager-specific discovery beyond these needs a plugin or explicit support.
-- Node.js manifest dependencies affect ordering but do not automatically propagate versions.
-- A missing `version` reads as `0.0.0`; an explicitly invalid version is an error rather than a defaultable value.
+See [Configuration reference](/docs/configuration/reference/#resolver-settings) for OIDC provenance, `post-version`, and custom hooks.

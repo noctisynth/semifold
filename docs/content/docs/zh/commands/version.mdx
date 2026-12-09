@@ -1,45 +1,41 @@
 ---
-title: 更新版本
-description: 把软件包版本、内部依赖要求、变更日志和已消费变更集作为一项发布操作进行校验和应用。
+title: 应用版本更新（version）
+description: 原子更新清单文件与变更日志、运行 post-version 钩子并清理已应用的变更集。
 ---
 
-`smif version` 执行发布过程中会修改文件的部分。已经启用生成的 GitHub Actions 工作流时，同一次发布应使用 [`smif ci`](/zh/docs/commands/ci/)，不要再在本地运行这条命令。
+`smif version` 将待处理变更集对应的发布计划应用到工作区。若没有待处理变更集，命令会直接跳过并以 `0` 退出。
 
 ```bash
-smif version --dry-run
 smif version
 ```
 
-## 规划与校验
+## 参数选项
 
-命令会重新计算 `smif status` 展示的同一项版本决定，再让每个内置适配器或仓库插件生成确定性的清单修改。正常写入开始前，Semifold 会校验目标路径、预期文件哈希、修改冲突、变更日志模板、软件包身份和完整依赖图。
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--allow-dirty` | `false` | 允许在 Git 工作区存在未提交改动时执行。 |
 
-正常执行可能修改：
+## 执行流程
 
-- 软件包版本和符合条件的内部依赖要求；
-- 工作区共享版本来源；
-- 软件包变更日志；
-- 一次性的 `channel-bump` 配置；
-- 已经消费的变更集文件；
-- 配置的版本修改后命令（`post-version`）。
+1. **前置校验**：检查工作区洁净度、依赖图、渲染后的 `branches.release != branches.base`、自定义 `[changelog]` 模板、重复写入目标以及每个待修改文件的 SHA-256 哈希。
+2. **原子写盘**：通过临时文件 + 原子重命名替换所有更新后的清单文件与 `CHANGELOG.md`。
+3. **执行 `post-version` 钩子**：按受影响软件包顺序执行配置的 `[resolver.<id>].post-version` 命令。
+4. **清理状态**：仅在全部文件写入与 `post-version` 钩子成功后，才删除已应用的变更集并清除已生效的一次性 `channel-bump`。
+5. **工作流输出**：当 `GITHUB_ACTIONS=true` 且 `GITHUB_OUTPUT` 存在时，写入 `semifold-version` JSON 输出（见 [GitHub Actions 工作流输出](/zh/docs/automation/github-actions/#3-工作流输出schema-v1)）。
 
-## 工作区保护
+## 预演模式
 
-命令默认拒绝不干净的 Git 工作区。`--allow-dirty` 表示现有差异有意参与这次操作，不代表无关修改已经变得安全。
+```bash
+smif --dry-run version
+```
 
-## 预演
+- 执行全部前置校验并编译验证 `[changelog]` 模板，跳过远程 GitHub PR 元数据查询。
+- 不写入清单文件或 `CHANGELOG.md`，不删除变更集。
+- 仅执行配置中显式标注 `dry-run = true` 的 `post-version` 命令。
+- 在 GitHub Actions 中仍会写出 `"dry-run": true` 的 `semifold-version` 输出。
 
-`--dry-run` 会准备并校验发布，但不执行正常的文件写入。配置明确设置 `dry-run = true` 的版本修改后命令仍然会运行，因此这种命令必须可以安全重复执行。
+## 失败处理
 
-## 失败与恢复
-
-规划或校验失败时，软件包文件和变更集保持不变。如果已经应用文件修改后某个版本修改后命令失败，Semifold 会保留这些修改和变更集，并报告失败命令与恢复事实。请检查 Git diff、修复钩子后重试，不要手工删除变更集。
-
-成功后，在把生成内容提交到配置的发布分支之前，仍应运行测试并审查完整差异。
-
-
-## GitHub 错误诊断
-
-GitHub 操作失败时会显示失败操作、HTTP 状态、API 消息，以及可用的校验详情和文档链接。客户端错误保留底层错误链。这些信息无需开启 `--debug`，GitHub token 会被遮蔽。403 会按操作提供权限检查提示，但不会将原因一律断定为权限不足。
-
-changelog 的 PR 元数据查询失败仍为警告，同时显示受影响的包及 GitHub 诊断。版本准备会继续执行，仅缺少对应远程元数据。
+- 前置校验或模板渲染失败时，不修改任何磁盘文件。
+- `post-version` 命令失败时，保留已写入的版本文件与全部变更集，方便修复问题后重试而不丢失变更集。
+- 查询可选的 GitHub PR 变更日志元数据失败时，会输出警告（详见 [GitHub 错误诊断](/zh/docs/automation/github-actions/#5-github-错误诊断)）并继续生成不带 PR 链接的变更日志。

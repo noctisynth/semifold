@@ -1,0 +1,140 @@
+---
+title: GitHub Actions
+description: 通过 GitHub Actions 自动维护发布 Pull Request、PR 状态预览评论、按依赖发布与下游工作流输出。
+---
+
+Semifold 通过两条命令与 GitHub Actions 集成：
+
+- 面向 `branches.base` 的 Pull Request 上运行 `smif status`：自动发表并刷新发布计划评论。
+- 推送至 `branches.base` 时运行 `smif ci`：存在变更集时维护发布 Pull Request；无待处理变更集时按依赖顺序发布软件包并创建 GitHub Release。
+
+## 1. 仓库权限前置设置
+
+启用 `smif init` 生成的工作流前，请打开仓库的 **Settings → Actions → General → Workflow permissions**：
+
+1. 选择 **Read and write permissions**。
+2. 勾选 **Allow GitHub Actions to create and approve pull requests**。
+
+若组织或企业策略覆盖了仓库设置，需由管理员在上级策略中放行。此外，还需配置对应软件包仓库的发布凭据（如 `CARGO_REGISTRY_TOKEN`、`NODE_AUTH_TOKEN`，或启用 `id-token: write` 的 OIDC Trusted Publishing）。
+
+## 2. `smif ci` 执行逻辑
+
+在 `branches.base` 上运行时（其他分支会自动跳过）：
+
+- **存在待处理变更集**：
+  1. 应用清单与变更日志改动、运行 `post-version` 钩子并删除已应用的变更集。
+  2. 写入 `semifold-version` 工作流输出（在推送与 PR 网络操作之前写入，确保即使 PR API 失败，下游 `always()` 任务也能读取版本信息）。
+  3. 使用机器人身份创建发布提交（不改动仓库本身的 `user.name` / `user.email`），强制推送 `branches.release`，并创建或更新合入 `branches.base` 的发布 Pull Request。
+- **无待处理变更集**：
+  1. 按依赖顺序执行 `smif publish`（自动启用 GitHub Release）。
+  2. 写入 `semifold-publish` 工作流输出（发生部分失败时同样写出完整的逐包恢复状态）。
+
+## 3. 工作流输出（Schema v1）
+
+当环境变量 `GITHUB_ACTIONS=true` 且 `GITHUB_OUTPUT` 存在时，`smif version`、`smif publish` 与 `smif ci` 会自动写出结构化 JSON，供后续 step 或 job 消费：
+
+| Output 键名 | 产生命令 | 内容说明 |
+| --- | --- | --- |
+| `semifold-version` | `smif version` / `smif ci`（版本分支） | 计划指纹、发布分支名称，以及每个待发布包的当前版本与目标版本 |
+| `semifold-publish` | `smif publish` / `smif ci`（发布分支） | 每个软件包的发布状态（`succeeded`、`skipped`、`failed`、`not-started`）、跳过原因与失败阶段 |
+
+输出采用严格字段白名单，绝不包含凭据、请求头、环境变量、命令配置或提交者邮箱。预演模式下同样会输出完整 JSON，并将 `"dry-run"` 置为 `true`。
+
+### 映射到下游 Job
+
+为执行 `smif ci` 的步骤设置固定 `id`（如 `semifold`），并映射为 job outputs：
+
+```yaml title=".github/workflows/release.yaml"
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.semifold.outputs['semifold-version'] }}
+      publish: ${{ steps.semifold.outputs['semifold-publish'] }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: semifold
+        run: smif ci
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  notify:
+    needs: release
+    if: always() && needs.release.outputs.publish != ''
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo '${{ needs.release.outputs.publish }}'
+```
+
+### 输出结构示例
+
+**`semifold-version`（`schema-version: 1`）：**
+
+```json
+{
+  "schema-version": 1,
+  "dry-run": false,
+  "plan-fingerprint": "a1b2c3d4e5f6",
+  "release-branch": "release",
+  "packages": {
+    "core": {
+      "current-version": "0.1.0",
+      "next-version": "0.2.0"
+    }
+  }
+}
+```
+
+**`semifold-publish`（`schema-version: 1`）：**
+
+```json
+{
+  "schema-version": 1,
+  "dry-run": false,
+  "packages": [
+    {
+      "package": "core",
+      "version": "0.2.0",
+      "status": "succeeded",
+      "skip-reason": null,
+      "failure-stage": null
+    },
+    {
+      "package": "cli",
+      "version": "0.1.1",
+      "status": "skipped",
+      "skip-reason": "registry-version-exists",
+      "failure-stage": null
+    }
+  ]
+}
+```
+
+命令成功后若写入 `GITHUB_OUTPUT` 失败，进程返回非零退出码；若 `publish` 中途失败，Semifold 会先尽力写出携带恢复状态的 `semifold-publish`，再返回原发布错误。
+
+## 4. Pull Request 状态评论
+
+在面向 `branches.base` 的 `pull_request` 工作流中运行 `smif status`：
+
+- 通过 GitHub PR Files API 识别当前 PR 新增或修改的变更集，即使使用浅克隆（shallow checkout）也能准确区分，不会误将基础分支已有变更集归入当前 PR。
+- 借助隐藏标记原位更新 Semifold 自己的评论，避免每次推送产生重复评论。
+- 当前 PR 未新增变更集时，会给出说明提示合入后仍会发布已更新版本但尚未入库的包。
+- 创建或更新评论失败仅输出结构化警告，不会导致工作流失败。
+
+## 5. GitHub 错误诊断
+
+在 `status`、`version`、`publish` 与 `ci` 中，所有 GitHub 操作失败都会直接展示清晰诊断（无需开启 `--debug`，且自动遮蔽 GitHub token）：
+
+- 失败的具体操作（如创建发布 PR、更新评论或上传附件）
+- HTTP 状态码、GitHub API 消息、校验详情与官方文档链接（若接口返回）
+- 客户端或传输层错误的完整错误链
+- HTTP `403` 时针对具体操作的权限检查提示（不会将所有 403 一律断定为权限问题）
+
+## 下一步
+
+- [`smif ci` 命令说明](/zh/docs/commands/ci/)
+- [按依赖发布与失败恢复](/zh/docs/workflow/publish/)
+- [MCP 服务集成](/zh/docs/automation/mcp/)

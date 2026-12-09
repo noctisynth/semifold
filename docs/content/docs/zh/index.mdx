@@ -1,49 +1,52 @@
 ---
 title: 文档
-description: 学习怎样用 Semifold 统一管理跨语言单仓库中的软件包版本、依赖、变更日志和发布。
+description: 使用 Semifold 管理跨语言单仓库版本、变更日志与发布的指南与参考文档。
 ---
 
-Semifold 是面向跨语言单仓库的版本与发布工具。它连接使用不同清单文件和软件包仓库的软件包，再以整座仓库为范围管理变更集、相关版本修改、变更日志和按依赖发布。
+Semifold（命令行简称 `smif`，完整名称 `semifold`）用于统一管理跨语言单仓库的版本号、内部依赖、变更日志与发布流程。它内置支持 Rust、Node.js、Python 和 C++，并支持通过仓库内 JavaScript 插件接入自定义软件包格式。
 
-## 选择你现在要完成的事情
+## 快速上手
 
 <Cards>
-  <Card title="安装 Semifold" href="/zh/docs/getting-started/installation/">
-    通过安装脚本、Cargo、npm 或 PyPI 安装已经发布的命令行工具。
+  <Card href="/zh/docs/introduction/" title="Semifold 是什么？">
+    了解 Semifold 如何把多种语言生态串联进同一条发布流程。
   </Card>
-  <Card title="完成第一次发布" href="/zh/docs/getting-started/first-release/">
-    初始化仓库、创建变更集、检查受影响的软件包，再执行版本修改和发布。
+  <Card href="/zh/docs/getting-started/installation/" title="安装">
+    通过安装脚本、PowerShell、npm 或 Cargo 安装 Semifold。
   </Card>
-  <Card title="理解 Semifold" href="/zh/docs/introduction/">
-    理解清单文件、稳定软件包 ID、依赖、变更集和发布命令怎样连接起来。
+  <Card href="/zh/docs/getting-started/first-release/" title="完成第一次发布">
+    初始化仓库、记录变更集、预览版本变化并完成发布。
   </Card>
-  <Card title="配置仓库" href="/zh/docs/configuration/overview/">
-    学习 `.changes/config.toml` 的结构和日常维护方式。
-  </Card>
-  <Card title="扩展软件生态" href="/zh/docs/plugins/overview/">
-    使用已经发布的 JavaScript 插件运行时与 TypeScript SDK 接入自定义软件包格式。
-  </Card>
-  <Card title="查询术语" href="/zh/docs/concepts/glossary/">
-    区分软件包、PackageId、软件生态、变更集、发布通道、软件包仓库和各种计划。
+  <Card href="/zh/docs/getting-started/adopt-existing-monorepo/" title="接入已有单仓库">
+    将现有的跨语言仓库平滑接入 Semifold 管理。
   </Card>
 </Cards>
 
-## 整座仓库的版本与发布生命周期
+## 核心主题
 
-<LifecycleDiagram
-  items={[
-    '来自不同软件生态的软件包',
-    '一张包含依赖关系的工作区图',
-    '记录用户可见变化的变更集',
-    '联动修改相关版本与变更日志',
-    '按每种生态自己的规则依次发布',
-  ]}
-/>
-
-每个软件包的生态适配器负责理解自己的清单文件。Semifold 则负责适配器之间的关系：稳定的软件包身份、跨生态依赖传播、变更意图、发布通道、变更日志、发布顺序和失败恢复报告。
-
-## 推荐阅读顺序
-
-如果你刚接触 Semifold，请先读[介绍](/zh/docs/introduction/)，不要从完整配置参考开始。然后找一座小仓库完成[第一次发布教程](/zh/docs/getting-started/first-release/)。遇到陌生概念时，随时查看[术语表](/zh/docs/concepts/glossary/)。
-
-[命令行文档](/zh/docs/commands/)会逐个解释命令行为，其中的 [CLI 参数参考](/zh/docs/commands/reference/)适合快速查询，不适合作为理解工作流的起点。
+<Cards>
+  <Card href="/zh/docs/workflow/changesets/" title="发布工作流">
+    变更集编写、版本更新、发布 Pull Request、按依赖发布与失败恢复。
+  </Card>
+  <Card href="/zh/docs/workspace/package-discovery/" title="工作区与生态">
+    软件包发现、配置同步、跨生态依赖以及各语言生态的专属规则。
+  </Card>
+  <Card href="/zh/docs/versioning/release-channels/" title="版本与变更日志">
+    稳定版与命名发布通道、一次性版本提升与自定义变更日志模板。
+  </Card>
+  <Card href="/zh/docs/automation/github-actions/" title="自动化集成（CI 与 MCP）">
+    GitHub Actions 自动发布、工作流输出与 MCP 工具接入。
+  </Card>
+  <Card href="/zh/docs/plugins/overview/" title="生态插件">
+    使用沙箱化 JavaScript 插件与 TypeScript SDK 接入自定义包格式。
+  </Card>
+  <Card href="/zh/docs/configuration/reference/" title="配置参考">
+    `.changes/config.toml` 全字段说明、发布前检查、钩子命令与模板变量。
+  </Card>
+  <Card href="/zh/docs/commands/" title="命令行">
+    每条 `smif` 命令的用法、参数、副作用与错误处理。
+  </Card>
+  <Card href="/zh/docs/agents/" title="在 Agent 中使用 Semifold">
+    离线 CLI Skill 发现、Markdown 文档入口与 MCP 变更集工具。
+  </Card>
+</Cards>

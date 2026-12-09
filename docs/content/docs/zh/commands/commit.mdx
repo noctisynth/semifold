@@ -1,48 +1,56 @@
 ---
-title: 创建变更集
-description: 通过交互创建变更集，或用明确参数表达同一项发布意图。
+title: 创建变更集（commit）
+description: 使用 smif commit（别名 smif add）通过交互提示或显式参数创建 Markdown 变更集文件。
 ---
 
-`smif commit` 在真正修改版本之前记录发布意图。可见别名 `smif add` 的行为完全相同。
+`smif commit`（别名 `smif add`）在 `.changes/`（或 `.changesets/`）中创建一个经过校验的 Markdown 变更集文件。
 
 ```bash
 smif commit
 ```
 
-## 命令会询问什么
+## 参数选项
 
-交互流程会选择一个或多个已配置的软件包 ID，为每个软件包指定 `patch`、`minor` 或 `major`，选择可选的变更日志标签，再输入文件名和面向使用者的摘要。
+| 选项 | 说明 |
+| --- | --- |
+| `-n`, `--name <NAME>` | 变更集名称，作为文件名（`<name>.md`）。 |
+| `-p`, `--package <PACKAGE[=LEVEL]>` | 目标软件包 ID，可附带独立提升级别（`patch`、`minor`、`major`），可重复传入。当工作区只有一个软件包时自动选中。 |
+| `-l`, `--level <LEVEL>` | 为未带 `=LEVEL` 的 `--package` 项提供默认提升级别（`patch`、`minor`、`major`）。 |
+| `--tag <TAG>` | 来自 `[tags]` 的变更日志标签，应用于本次选中的全部软件包；与 `--no-tag` 互斥。 |
+| `--no-tag` | 显式不指定标签。无交互模式下若配置中存在 `[tags]` 且未传 `--tag` 则必填；`[tags]` 为空时无需传入。 |
+| `-m`, `--summary <TEXT>` | 变更摘要段落，可重复传入；多个 `-m` 按传入顺序以空行（`\n\n`）拼为多个独立段落。 |
 
-输入名称 `add-api` 后，Semifold 创建 `.changes/add-api.md`：
-
-```md title=".changes/add-api.md"
----
-core: "minor:feat"
-web: "patch:fix"
----
-
-在 Web 绑定中开放新的 API。
-```
-
-版本提升级别表达版本意图；标签只选择变更日志分组，不会选择发布通道。
-
-## 自动化调用
+## 无交互示例
 
 ```bash
-smif commit --name add-api \
+smif commit \
+  --name add-api \
   --package core=minor \
   --package web=patch \
   --tag feat \
-  --summary "在 Web 绑定中开放新的 API。"
+  -m "新增流式接口。" \
+  -m "原有接口保持完全兼容。"
 ```
 
-`--package` 和 `--summary` 可以重复传入。没有内联提升级别的软件包使用 `--level`。不能交互的调用者还必须在 `--tag <标签>` 与 `--no-tag` 中明确选择一个，避免 Semifold 猜测缺失答案。
+生成的 `.changes/add-api.md` 内容如下：
 
-## 校验与副作用
+```markdown title=".changes/add-api.md"
+---
+core: "minor:feat"
+web: "patch:feat"
+---
 
-- 软件包 ID 和标签必须存在于 `.changes/config.toml`；
-- 名称必须能转换成安全的变更集文件，不能悄悄覆盖不同内容；
-- 软件包集合和摘要不能为空；
-- `--dry-run` 只校验并渲染候选内容，不创建文件。
+新增流式接口。
 
-把变更集和代码改动放在同一个提交中。需要检查依赖传播时，在合入前运行 [`smif status`](/zh/docs/commands/status/)。
+原有接口保持完全兼容。
+```
+
+若同一变更集中不同软件包需要不同标签，可直接编辑生成的 Markdown 文件或拆分为多个变更集。
+
+## 校验与预演
+
+- 自动校验所有软件包 ID 是否存在于 `[packages]`、`--tag` 是否存在于 `[tags]`，以及摘要是否非空。
+- 同名变更集已存在时直接报错，绝不覆盖原文件。
+- `smif --dry-run commit ...` 执行完整校验并预览结果，不写入磁盘。
+
+更多格式规范与编写建议见 [变更集](/zh/docs/workflow/changesets/)。

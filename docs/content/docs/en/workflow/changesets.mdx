@@ -1,0 +1,76 @@
+---
+title: Changesets
+description: Record release intent alongside code changes using Markdown changeset files in .changes/.
+---
+
+A changeset is a small Markdown file stored in `.changes/` (or `.changesets/`) that declares which packages a change affects, how their versions should bump, and what should appear in `CHANGELOG.md`.
+
+## Creating a changeset
+
+Run `smif commit` (or its alias `smif add`) interactively:
+
+```bash
+smif commit
+```
+
+Or pass all required fields as flags for scripts and automation:
+
+```bash
+smif commit \
+  --name add-streaming-api \
+  --package core=minor \
+  --package cli=patch \
+  --tag feat \
+  -m "Add streaming response support." \
+  -m "Existing buffered calls remain unchanged."
+```
+
+Each repeated `-m` / `--summary` argument becomes a separate paragraph separated by a blank line.
+
+## File format
+
+A changeset consists of YAML front matter bounded by `---` lines followed by a Markdown summary:
+
+```markdown title=".changes/add-streaming-api.md"
+---
+core: "minor:feat"
+cli: "patch:feat"
+---
+
+Add streaming response support.
+
+Existing buffered calls remain unchanged.
+```
+
+Each front-matter entry maps a configured **Package ID** (a key under `[packages]` in `.changes/config.toml`) to `"<bump>"` or `"<bump>:<tag>"`:
+
+| Part | Allowed values | Notes |
+| --- | --- | --- |
+| Package ID | Any key in `[packages]` | Unknown package IDs fail validation |
+| Bump level | `patch`, `minor`, `major` | Multiple changesets targeting the same package combine using the highest level |
+| Tag (optional) | Any key defined in `[tags]` | Selects the changelog section; defaults to `Changes` when omitted |
+
+<Callout type="info">
+  Changelog tags only group entries inside `CHANGELOG.md`. They never choose a release channel—use [`smif config channel`](/docs/versioning/release-channels/) to switch between `stable` and named pre-release channels.
+</Callout>
+
+## Validation rules
+
+Semifold validates every changeset file when reading `.changes/` (during `status`, `version`, `ci`, and `config sync`):
+
+- Front matter must list at least one configured package.
+- The summary body must be non-empty.
+- Standalone `---` horizontal rules cannot appear inside the summary body (older files that omit the leading `---` and use a single closing `---` remain supported).
+- `smif commit` rejects an existing filename rather than overwriting it. Pick a new name or edit the file directly.
+
+## Grouping changesets
+
+- **One task, one changeset**: Creating a separate file per pull request avoids merge conflicts when multiple contributors work in parallel.
+- **Multiple packages in one changeset**: List all directly affected packages in the same file when they belong to the same user-facing change. You do not need to list packages that will already bump automatically through [dependency propagation](/docs/workspace/dependencies/) or a shared workspace version.
+- **Formatting multi-paragraph summaries**: Blank lines split paragraphs in the generated changelog; single line wraps within a paragraph are folded into spaces by the default template so wrapped prose renders cleanly in release notes.
+
+## Next steps
+
+- [Versioning & release pull requests](/docs/workflow/version-and-release-pr/)
+- [Publishing & failure recovery](/docs/workflow/publish/)
+- [`smif commit` command reference](/docs/commands/commit/)

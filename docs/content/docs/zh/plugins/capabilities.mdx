@@ -1,87 +1,67 @@
 ---
-title: 能力与安全边界
-description: 理解插件运行时默认拒绝的文件、网络、命令执行和文件修改边界。
+title: 沙箱能力与资源限制
+description: Semifold 生态插件的文件读取范围、HTTPS 网络白名单以及固定的运行时资源限额。
 ---
 
-Semifold 把生态插件视为“仓库中负责解析不可信项目数据的代码”。因此，运行时使用明确且限定在单次操作内的能力，不允许插件继承整台机器的环境权限。
+生态插件运行在权限受限的 JavaScript 沙箱中，无法自由访问文件系统、环境变量、子进程或宿主凭据。每次操作都会在全新的 JavaScript 上下文中运行，并注入冻结的 `host` 能力对象。读取插件 `metadata` 阶段不提供任何文件或网络能力。
 
-## 边界速览
+## 文件读取能力（`host`）
 
-| 能力 | 默认状态 | 怎样授权 | 重要限制 |
-| --- | --- | --- | --- |
-| 列出文件 | 拒绝 | `metadata.readPatterns` | 请求和返回路径都必须匹配已授权的仓库相对 glob。 |
-| 读取文本 | 拒绝 | 同一项读取模式 | 读取不能离开项目根目录，并受单文件和单次操作预算限制。 |
-| HTTPS 请求 | 拒绝 | `.changes/config.toml` 中的 `allowed-origins` | 只接受精确 HTTPS 来源，不接受通配符、凭据或按路径授权。 |
-| `URL` | 提供受限子集 | Boa 宿主内置 | 只支持 SDK 已声明的接口。 |
-| 写文件 | 不提供 | 无法授权 | 插件返回候选修改，由宿主验证并应用。 |
-| 启动命令 | 不提供 | 无法授权 | 发布与钩子命令保留在解析器配置中。 |
-| 宿主凭据 | 不提供 | 无法授权 | 软件包仓库与代码托管平台凭据不会进入插件输入。 |
+| 方法 | 授权规则 | 说明 |
+| --- | --- | --- |
+| `host.listFiles(pattern)` | `pattern` 必须与 `metadata['read-patterns']`（`definePluginMetadata` 中的 `readPatterns`）某一项逐字一致 | 返回去重并按 UTF-8 字典序排列的仓库相对路径（`/` 分隔）；通配符默认不隐式匹配 `.` 开头路径段。 |
+| `host.readText(path)` | `path` 必须命中至少一个已声明的 `metadata['read-patterns']` 且指向仓库根内的普通文件 | 返回 UTF-8 文本内容。 |
 
-## 文件访问
+所有路径必须使用 `/` 分隔的相对路径。绝对路径、反斜杠、`.` / `..` 分段、非普通文件以及解析后越出仓库根目录的符号链接均会报错。调用时传入的 `project-root` 固定为 `"."`，避免插件依赖宿主机绝对路径。
 
-插件在元数据中声明尽可能小的 glob 集合：
+## 网络能力（`fetch` 与 `URL`）
 
-```ts
-export const metadata = definePluginMetadata({
-  ecosystem: 'com.example.game',
-  pluginVersion: '1.0.0',
-  readPatterns: [
-    'packages/*/manifest.json',
-    'workspace.lock',
-  ],
-});
+网络访问**默认全部拒绝**。如需请求外部 HTTPS 接口，必须在 `.changes/config.toml` 中显式列出精确源（`https://host` 或 `https://host:port`）：
+
+```toml title=".changes/config.toml"
+[plugins."com.example.engine"]
+path = "plugins/engine.js"
+allowed-origins = ["https://api.example.com"]
 ```
 
-`host.listFiles(pattern)` 不能扩大权限：请求的 glob 必须与 `readPatterns` 中的某一项完全相同，每条返回路径也会再次检查。不能用一个看似更窄的不同 glob 代替已声明值。`host.readText(path)` 会执行相同的项目根目录、glob、路径编码、文件大小和单次操作累计预算检查。
+`fetch` 的安全约束：
 
-协议数据应统一使用正斜杠和仓库相对路径，不要依赖调用者的当前工作目录。
+- 仅允许访问匹配 `allowed-origins` 的 `https://` 地址，禁用系统代理环境变量。
+- 初始请求与每一次重定向都会重新校验 `https://`、白名单源与 DNS 解析结果（所有解析出的 IP 必须为公网地址，拦截内网/回环地址与 DNS rebinding）。
+- 跨源重定向即使目标也在 `allowed-origins` 内，仍会自动移除 `authorization`、`cookie` 与 `proxy-authorization` 请求头。
+- `@semifold/plugin-sdk` 仅声明沙箱实际支持的 `fetch` 与 `URL` 子集，不提供 DOM、`window`、`document`、`process` 或 `Buffer`。
 
-## 网络访问
+## 固定资源限额
 
-在配置中授权精确来源：
+每次操作均受以下固定限额约束（不可通过配置调大）：
 
-```toml
-[plugins."com.example.game"]
-path = "plugins/game.js"
-allowed-origins = [
-  "https://api.example.com",
-  "https://metadata.example.net:8443",
-]
-```
+| 项目 | 上限 |
+| --- | --- |
+| 插件源文件体积 | 1 MiB |
+| 循环迭代次数 | 10,000,000 次/操作 |
+| 递归调用深度 | 256 层（含虚拟机栈限制） |
+| `host.readText` 单文件大小 | 4 MiB |
+| `host.readText` 单次操作累计读取 | 32 MiB（重复读取计入累计） |
+| `host.listFiles` 单次操作累计返回 | 10,000 条路径 |
+| `fetch` 单次请求超时 | 10 秒 |
+| `fetch` 单次请求体 / 响应体 | 各 8 MiB |
+| `fetch` 单次请求重定向次数 | 5 次 |
+| `fetch` 单次操作请求数 / 并发数 | 最多 8 次请求、4 个并发（每次重定向计入请求数） |
+| `fetch` 单次操作累计请求体 / 响应体 | 各 32 MiB |
 
-运行时会拒绝非 HTTPS URL、内嵌凭据、未授权端口和只是看起来相似的来源。请求与响应正文、请求次数、重定向、并发和累计耗时都有限制。网络传输不会继承系统代理。
+超出任一限额都会终止当前操作并返回结构化插件错误。
 
-`fetch` 和 `URL` 有意小于浏览器 API。请把 `@semifold/plugin-sdk` 类型当作受支持的契约；熟悉的 Web API 名称并不意味着存在 DOM、Cookie、浏览器缓存或 Node.js 行为。
+<Callout type="warn">
+  内置 JavaScript 引擎目前没有硬性堆内存上限。请只启用你审查并信任源码的仓库内插件，并在 `.changes/config.toml` 中使用 `sha256` 锁定内容。
+</Callout>
 
-## 返回候选修改，而不是直接写文件
+## 插件禁止执行的操作
 
-`plan-edits` 返回声明式文件修改。修改已有文件时，必须携带插件读取到的原始字节对应的 SHA-256。宿主随后会验证：
+插件只负责发现、读取与规划版本修改，无法：
 
-- 目标路径合法且没有离开仓库；
-- 修改提到的软件包和依赖确实存在；
-- 修改来源与发布计划一致；
-- 当前文件内容仍与预期哈希匹配；
-- 不存在重复目标或跨适配器冲突；
-- 候选修改能被普通文件修改执行器接受。
+- 直接写入、重命名或删除文件（所有待应用的文件改动均由 Semifold 校验并原子写入）
+- 执行外部命令或启动子进程
+- 读取环境变量、软件包仓库凭据或 GitHub token
+- 创建 GitHub Release 或上传附件
 
-插件永远不会得到可写文件句柄。
-
-## 运行时与协议失败
-
-可以预期的领域失败应由插件返回结构化诊断。Semifold 还会把运行时异常、错误协议版本、缺少操作、响应操作不匹配、非法路径、资源超限和无效修改转换成带插件范围的错误。
-
-某个插件失败会停止需要它的当前操作；Semifold 不会因此开放备用权限，也不会悄悄接受一张不完整的工作区图。
-
-## 仍由宿主负责的工作
-
-以下能力不会进入插件：
-
-- 解析变更集并合并版本提升级别；
-- 验证跨生态依赖图；
-- 计算发布通道版本；
-- 渲染变更日志；
-- 执行软件包仓库检查与发布命令；
-- 创建 GitHub Release 并上传附件；
-- 最终应用文件修改并报告恢复状态。
-
-这条边界让自定义软件包格式可以扩展，又不会把插件变成一段拥有整台机器权限的发布脚本。
+发布命令与发布前检查请在 `[resolver.<ecosystem-id>]` 中配置，与内置生态相同。

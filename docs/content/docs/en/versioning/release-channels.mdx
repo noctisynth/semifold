@@ -1,0 +1,79 @@
+---
+title: Release channels
+description: Manage stable and named pre-release channels such as alpha, beta, and rc with smif config channel.
+---
+
+Semifold tracks each package's release stream through an optional `channel` field in `.changes/config.toml`. Omitting `channel` (or setting `channel = "stable"`) keeps a package on the default stable channel; any other non-empty name (`alpha`, `beta`, `rc`, `next`, `nightly`) puts it on a named channel.
+
+Changelog tags (`feat`, `fix`, etc.) never affect release channels.
+
+## Switching channels with `smif config channel`
+
+Move one or more packages—or the entire workspace—onto a named channel:
+
+```bash
+smif config channel set alpha --package core
+smif config channel set rc --all
+```
+
+Return packages to the default stable channel with `clear` (`set stable` is rejected):
+
+```bash
+smif config channel clear --package core
+smif config channel clear --all
+```
+
+Both commands edit `.changes/config.toml` in place while preserving comments and unrelated settings. Pass `--check` in CI to assert that packages match the expected channel without writing files.
+
+## How versions advance
+
+Version transitions depend only on the package's current version, its configured `channel`, and pending changesets:
+
+| Transition | Example | Result |
+| --- | --- | --- |
+| **Stable → named channel** | `0.2.16` + `minor` changeset, `channel = "alpha"` | `0.3.0-alpha.0` |
+| **Stay on same named channel** | `0.3.0-alpha.0` + `major` changeset, `channel = "alpha"` | `0.3.0-alpha.1` (only increments the channel counter; base version stays `0.3.0`) |
+| **Switch named channels** | `0.3.0-alpha.2` → `channel = "rc"` | `0.3.0-rc.0` (preserves base version, resets counter to `0`) |
+| **Graduate back to stable** | `0.3.0-rc.0` → `config channel clear` | `0.3.0` |
+| **No pending changesets** | Any channel | Unchanged (no automatic bump) |
+
+### Controlling the first base version with `--bump`
+
+When moving a stable package onto a named channel, Semifold normally calculates the base version from the highest pending changeset bump. Use `--bump` to override that one-time transition:
+
+```bash
+smif config channel set rc --package core --bump preserve
+```
+
+| Value | Starting from `0.2.0` into `rc` |
+| --- | --- |
+| `preserve` | `0.2.0-rc.0` |
+| `patch` | `0.2.1-rc.0` |
+| `minor` | `0.3.0-rc.0` |
+| `major` | `1.0.0-rc.0` |
+
+This writes a temporary `channel-bump` field on packages whose channel actually changed. It applies once on the next `smif version` run and is automatically removed after manifest edits and `post-version` hooks succeed (dry-runs and failed runs keep it). Running `config channel clear` also removes any unconsumed `channel-bump`.
+
+## Ecosystem version encoding
+
+Each ecosystem encodes named channels into its native manifest syntax:
+
+| Ecosystem | Named channel encoding | Notes |
+| --- | --- | --- |
+| **Rust & Node.js** | Standard SemVer (`1.2.0-alpha.0`, `1.2.0-rc.1`) | Any valid SemVer pre-release identifier works |
+| **Python (PEP 440)** | `alpha.N → aN`, `beta.N → bN`, `rc.N → rcN`, `post.N → .postN` | Example: `1.2.0-alpha.0` writes `1.2.0a0`. Other channel names fail planning |
+| **C++ (CMake)** | Not supported | CMake `project(VERSION)` only accepts numeric versions |
+| **Plugins** | Standard SemVer | Strict SemVer string |
+
+## Node.js npm dist-tag warning
+
+By default, `npm publish` tags every release as `latest` unless `--tag` is passed. If you run `smif config channel set` on a Node.js package whose `[resolver.nodejs.publish]` runs `npm publish` without `--tag`, Semifold prints a warning reminding you to configure a dist-tag (such as `--tag next` or `--tag rc`) before publishing. Semifold does not rewrite shared `[resolver.nodejs]` commands automatically because other packages in the workspace may still be on `stable`.
+
+## Shared Rust workspace versions
+
+All Rust crates inheriting `[workspace.package].version` via `version.workspace = true` share one version and must configure identical `channel` and `channel-bump` values; otherwise planning fails.
+
+## Next steps
+
+- [Customizing changelogs](/docs/versioning/changelogs/)
+- [`smif config` command reference](/docs/commands/config/)

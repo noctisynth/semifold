@@ -1,40 +1,37 @@
 ---
-title: 发布软件包
-description: 从已经完成版本修改的清单和变更日志重新建立发布执行计划，再按依赖关系发布软件包。
+title: 发布软件包（publish）
+description: 执行发布前检查、按依赖顺序发布软件包，并在 GitHub Actions 中创建 GitHub Release 与上传附件。
 ---
 
-`smif publish` 面向版本与变更日志修改已经存在的软件包。它不依赖 `version` 已经消费的变更集。
+`smif publish` 根据当前清单文件、`CHANGELOG.md` 与 `.changes/config.toml` 重新规划发布任务，先完成软件包仓库检查，再按依赖顺序逐包发布。
 
 ```bash
-smif publish --dry-run
 smif publish
 ```
 
-启用生成的 GitHub Actions 后，合入准备好的发布拉取请求会通过 [`smif ci`](/zh/docs/commands/ci/) 触发推荐的发布路径。同一次发布不要再从本地重复执行。
+## 参数选项
 
-## 规划与发布前检查
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-r`, `--github-release` | `true` | 在 GitHub Actions 环境中创建 GitHub Release 并上传 `assets`；在 CI 之外自动关闭。在 CI 中传 `--github-release=false` 可禁用。 |
+| `-d`, `--allow-dirty` | `false` | 允许在 GitHub/Git 工作区存在未提交改动时执行。 |
 
-Semifold 读取当前清单与变更日志，通过工作区图排列软件包，展开配置命令，并在启动发布命令前执行所有可用的软件包仓库检查。缺少变更日志、已经存在的版本和软件包策略都会成为明确的跳过原因。
+## 执行逻辑
 
-私有软件包只跳过软件包仓库预检和发布命令。有效的私有状态优先采用软件包级 `publish`，缺省时才采用清单或插件发现结果。私有软件包默认不创建 GitHub Release；显式配置 `github-release = true` 并启用 `--github-release` 时，仍会创建 Release 和上传附件。只有没有任何代码托管平台工作需要执行时，最终状态才会显示为私有软件包跳过。
+1. **变更日志门槛**：缺少 `<package.path>/CHANGELOG.md` 的软件包会被整体跳过（`missing-changelog`），优先级高于私有包跳过。启用 GitHub Release 时，规划阶段会先解析最新一条变更日志，解析失败将在执行任何发布命令前中止。
+2. **发布前检查**：在执行任何发布命令前，对所有需要发布到软件包仓库的包运行 `[resolver.<id>].pre-check`（`http` 或 `command`）。任一检查失败立即中止发布；已存在于软件包仓库的版本标记为 `registry-version-exists` 并跳过发布命令。
+3. **发布与附件展开**：按依赖拓扑顺序执行 `[resolver.<id>].prepublish` 与 `[resolver.<id>].publish`。`packages.<id>.assets` 路径或通配符在当前包发布命令**成功之后**展开；显式文件缺失或通配符无匹配均会导致该包失败。
+4. **GitHub Release（仅 CI）**：为有效 `github-release` 策略为 `true` 的包创建 `<manifest-name>-v<version>` Release 并上传附件——即使软件包仓库命令因版本已存在而跳过，仍会补建缺失的 Release。若 Release 已存在（`already-exists`），则直接跳过，不会重传或覆盖附件。
+5. **工作流输出**：当 `GITHUB_ACTIONS=true` 且 `GITHUB_OUTPUT` 存在时，写入 `semifold-publish` JSON 输出（预演与部分失败时均会写出）。
 
-HTTP 检查把 `200` 视为版本存在、`404` 视为不存在，其他状态码会安全失败。命令检查使用配置的 JSON Lines 契约。
+## 预演与失败恢复
 
-## 执行
+```bash
+smif --dry-run publish
+```
 
-对于符合条件的软件包，Semifold 按依赖顺序运行发布前命令和发布命令。最终报告分别列出成功、跳过、失败和尚未开始的软件包，让部分失败可以基于事实重试。
+预演模式下照常执行全部只读发布前检查，仅运行标记 `dry-run = true` 的命令，跳过其余命令以及 GitHub Release 创建与附件上传。
 
-| 选项 | 行为 |
-| --- | --- |
-| `--dry-run` | 运行只读检查，跳过软件包仓库与代码托管平台修改；只有明确允许预演的配置命令会执行。 |
-| `--allow-dirty` | 接受当前工作区差异作为有意的发布输入。 |
-| `--github-release` | 创建配置的 GitHub Release 并上传附件；只能在持续集成中使用。 |
+发布中途失败时，后续包停止并标记为 `not-started`，不会回滚已发布的版本。修复问题后直接重跑 `smif publish`，已发布版本会被自动跳过。若 GitHub Release 已创建但附件上传失败，请修复构建或上传问题后发布新版本。
 
-如果软件包仓库中已经存在目标版本，对应发布命令会被跳过。启用 GitHub Release 后，Semifold 仍可补建缺失的 Release；已经存在的 Release 不会重新上传缺失附件。
-
-
-## GitHub 错误诊断
-
-GitHub 操作失败时会显示失败操作、HTTP 状态、API 消息，以及可用的校验详情和文档链接。客户端错误保留底层错误链。这些信息无需开启 `--debug`，GitHub token 会被遮蔽。403 会按操作提供权限检查提示，但不会将原因一律断定为权限不足。
-
-创建 Release 或上传附件失败时，保留对应包、失败阶段、部分发布报告和恢复指引。Release 已存在时仍按既有幂等逻辑跳过。
+GitHub Release 或附件上传失败会使命令返回非零，并输出完整错误详情——见 [GitHub 错误诊断](/zh/docs/automation/github-actions/#5-github-错误诊断) 与 [按依赖发布与失败恢复](/zh/docs/workflow/publish/)。

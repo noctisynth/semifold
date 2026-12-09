@@ -1,20 +1,20 @@
 ---
 title: 记录变更集
-description: 记录改动涉及的包、版本意图和摘要。
+description: 为代码改动记录受影响的软件包、版本提升级别与变更摘要。
 skillTask: changeset
 skillCommands: [commit, status]
 ---
 
-读取代码差异和仓库变更集规则，选择配置中的包 ID 及其 `patch`、`minor` 或 `major` 升级级别。tag 用于选择变更日志分类，发布通道另行配置。
+先查看代码 diff 与仓库的变更集约定，确定受影响的已配置软件包 ID 及其 `patch`、`minor` 或 `major` 提升级别。标签仅决定变更日志分组；发布通道由 `smif config channel` 单独管理。
 
-按仓库要求的分组方式为改动创建变更集。非交互执行需要提供文件名、包与升级级别、已配置 tag 或 `--no-tag`，以及非空摘要。
+使用 `smif commit`（别名 `smif add`）创建变更集。无交互调用需提供 `--name`、`--package PACKAGE[=LEVEL]`（可重复；单包仓库自动选中）、缺省 `=LEVEL` 时的 `--level`、配置了 `[tags]` 时的 `--tag` 或 `--no-tag`，以及一个或多个 `-m` / `--summary` 摘要段落（按顺序以空行连接）。
 
-将示例中的包和摘要替换为实际改动：
+将以下示例替换为实际变更内容：
 
 ```bash
-smif commit --name fix-parser --package core=patch --no-tag --summary "修复解析器对空输入的处理。"
+smif commit --name fix-parser --package core=patch --no-tag -m "修复解析器处理空输入的问题。"
 ```
 
-命令创建变更集文件，包版本保持不变。如果文件名已存在，选择其他名称。运行 `smif status`，检查受影响的包、目标版本，以及依赖或共享版本传播结果。检查变更集，并将其与对应代码改动一起提交。
+该命令只创建变更集文件，不改动包版本号；若同名文件已存在会直接报错，请更换名称。随后运行 `smif status` 核对目标版本及依赖/共享版本传播，并将变更集随代码一同提交。
 
-参考[变更集](https://semifold.noctisynth.org/zh/docs/commands/commit/)和[发布状态](https://semifold.noctisynth.org/zh/docs/commands/status/)。
+详见 [创建变更集](https://semifold.noctisynth.org/zh/docs/commands/commit/) 与 [预览发布计划](https://semifold.noctisynth.org/zh/docs/commands/status/)。

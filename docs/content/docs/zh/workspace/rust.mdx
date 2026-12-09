@@ -1,68 +1,46 @@
 ---
-title: Rust 工作区
-description: Rust 软件包的 Cargo 发现、共享版本、依赖约束修改与私有发布规则。
+title: Rust
+description: Cargo 单包与工作区的软件包发现、内部依赖更新、共享工作区版本及发布配置。
 ---
 
-Rust 内置适配器读取和修改 `Cargo.toml`，支持单个 Cargo 软件包与 Cargo workspace。Cargo 仍负责构建和解析依赖；Semifold 负责把发现结果接入统一的版本与发布流程。
+Semifold 原生支持单个 Rust crate 仓库与多成员 Cargo workspace（包括不含根 `[package]` 的虚拟工作区）。
 
-## 软件包发现
+## 发现与发布资格
 
-当项目根 `Cargo.toml` 包含 `[workspace]` 时，Semifold 展开 `workspace.members` glob，并检查成员清单。根清单同时包含 `[package]` 时，根软件包也属于工作区。没有 workspace 时，根 `Cargo.toml` 作为单个软件包读取。
+- 自动扫描根 `Cargo.toml` 及全部 Cargo workspace 成员。
+- 读取 `[package].publish`：标记为 `publish = false` 的 crate 默认跳过 crates.io 检查与发布命令，除非在 `.changes/config.toml` 中显式设置 `publish = true`。
+- 命名 [发布通道](/zh/docs/versioning/release-channels/) 直接编码为标准 SemVer（如 `1.2.0-rc.0`）。
 
-每个软件包的 Cargo package name 是清单名称。初始化时它可作为 `PackageId` 建议，但已有配置中的 ID 才是变更集和依赖图使用的稳定身份。
+## 内部依赖与清单更新
 
-Cargo 的 `publish = false` 默认表示不向 crates.io 或其他软件包仓库发布。软件包配置中的可选 `publish` 可以覆盖 Semifold 使用的有效资格；`publish = true` 不会删除 Cargo 字段，因此默认的 `cargo publish` 仍可能拒绝执行。私有 crate 仍参与版本计算、共享版本组、文件修改和依赖排序。
+- `[dependencies]`、`[dev-dependencies]`、`[build-dependencies]` 与根 `[workspace.dependencies]` 中的内部依赖均参与发布排序。
+- 使用 `package = "..."` 别名的依赖会按真实的 crate 名称匹配。
+- **自动版本传播**：仅运行时 `[dependencies]` 会在依赖的新版本不再满足当前约束时触发 `patch` 传播；约束仍然满足时不额外发布依赖方。
+- **保格式编辑**：执行 `smif version` 时，Semifold 会保格式更新包版本以及发生变化的内部依赖约束（覆盖 `[dependencies]`、`[dev-dependencies]`、`[build-dependencies]` 与 `[workspace.dependencies]`），保留注释与排版。使用 `workspace = true` 的成员依赖只更新根 `[workspace.dependencies]`，不会向成员清单写入重复版本号；未发生版本变化的依赖约束保持原样。
 
-## 依赖识别
+## 共享工作区版本
 
-适配器读取：
+当多个成员通过 `version.workspace = true` 继承根清单版本时：
 
-- `[dependencies]`；
-- `[dev-dependencies]`；
-- `[build-dependencies]`；
-- 根清单中的 `[workspace.dependencies]`。
-
-依赖别名通过 `package` 字段还原真实 Cargo package name。成员使用 `workspace = true` 时，Semifold 在共享的 `[workspace.dependencies]` 中理解和修改约束，不会向成员清单复制一份版本。
-
-所有内部依赖都参与排序。当前只有 `[dependencies]` 中的 runtime 依赖参与约束感知的自动传播：如果依赖的新版本不再满足现有 Cargo 版本约束，依赖方进入一次 `patch` 发布。dev 和 build 依赖只决定顺序。
-
-## 版本写入
-
-普通软件包在自己的 `package.version` 中获得目标版本。Rust 清单使用保留格式的 TOML 编辑，不会为了一个版本字段重排无关内容。
-
-内部 runtime 依赖需要更新时，Semifold 同时处理普通、别名和 workspace 继承声明。只有目标软件包版本确实变化时才考虑重写约束，避免无意义地规范化仍然有效的宽松范围。
-
-## 共享 workspace 版本
-
-成员可以使用：
-
-```toml
+```toml title="crates/member/Cargo.toml"
 [package]
+name = "member"
 version.workspace = true
-
-[workspace.package]
-version = "1.4.0"
 ```
 
-共享同一个 `[workspace.package].version` 的软件包形成一个版本组。组内任意成员发生变化时：
+Semifold 会将共享同一 `[workspace.package].version` 的成员归为同一版本组：
 
-- 所有成员进入同一份发布计划；
-- 组内取最高的变更集提升等级；
-- 所有成员获得相同目标版本；
-- 根 `Cargo.toml` 的共享版本只修改一次；
-- 私有成员也会推动共享版本，并可能让同组公开成员进入发布。
+- 组内任意成员（包括 `publish = false` 的私有 crate）触发发布时，取全组最高 bump 级别更新共享版本，并将全部成员纳入本次发布计划。
+- 同组成员在 `.changes/config.toml` 中的 `channel` 与 `channel-bump` 必须完全一致，否则规划阶段直接报错。
+- 成员清单中的 `version.workspace = true` 保持不变，Semifold 仅在根 `Cargo.toml` 单点更新 `[workspace.package].version`。
+- 私有成员参与版本联动与依赖传播，但在发布阶段自动跳过 crates.io。
 
-同组软件包必须使用完全相同的 `channel` 与待消费的 `channel-bump`，否则规划失败。Semifold 不会按软件包顺序选择其中一个配置。
+## 默认解析器钩子
 
-## 发布
+使用 `smif init` 启用 `rust` 后，默认配置包括：
 
-Rust 适配器只提供清单事实和候选修改。实际的版本存在性检查、发布前命令和发布命令来自 `[resolver.rust]` 配置，并由统一发布引擎按依赖顺序执行。
+- **发布前检查（`pre-check`）**：向 `https://crates.io/api/v1/crates/{{ package.name }}/{{ package.version }}` 发起 HTTP 检查，默认 `retry = [2, 5, 15, 30]`。
+- **版本更新后钩子（`post-version`）**：执行 `cargo generate-lockfile`（允许在 `dry-run` 下执行），保持 `Cargo.lock` 同步。
+- **发布命令（`publish`）**：`cargo publish`。
 
-私有 crate 跳过软件包仓库检查与发布命令。它默认不创建 GitHub Release，但可以通过 `github-release = true` 显式启用 Release 和附件；这项策略独立于 Cargo 的 `publish = false`。
-
-## 常见问题
-
-- workspace member glob 没有包含目标目录：修正 `workspace.members`，不要只在 Semifold 配置中伪造软件包。
-- `version.workspace = true` 却缺少有效 `[workspace.package].version`：补齐共享版本来源。
-- 两个 crate 使用相同 package name：在 Cargo 层消除歧义；仅修改 `PackageId` 无法让清单依赖唯一匹配。
-- Rust crate 变化需要重新发布 Node.js 或 Python binding：在绑定软件包上添加跨生态 `depends-on`。
+如需自定义命令、参数或私有 registry，见 [配置参考](/zh/docs/configuration/reference/#resolver-配置)。

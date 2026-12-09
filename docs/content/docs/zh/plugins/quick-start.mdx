@@ -1,163 +1,156 @@
 ---
-title: 编写生态插件
-description: 定义版本为 1 的 JavaScript 生态适配器，完成打包、权限注册，并验证软件包发现与版本规划。
+title: 插件快速开始
+description: 使用 TypeScript 编写、打包、注册并验证一个仓库内 Semifold 生态插件。
 ---
 
-本指南展示一条完整的接入路径。示例软件包格式在每个软件包目录中保存 `manifest.json`，其中包含 `name`、`version` 和 `dependencies` 字段。
+本指南示范如何为使用 `engine.json` 清单的软件包编写一个最小可用插件。
 
-## 1. 选择稳定的软件生态 ID
+## 1. 选定生态 ID 并安装 SDK
 
-使用自己控制的反向域名 ID，例如 `com.example.game`。`rust`、`nodejs` 等内置 ID 已被保留。
+动态生态 ID 采用小写 ASCII 点分段格式（每段以字母开头、以字母或数字结尾，中间允许 `-`，总长不超过 128 字节），不能复用内置生态（`rust`、`nodejs`、`python`、`cpp`），例如 `com.example.engine`。
 
-创建源码目录，并安装带类型的 SDK：
+在插件目录安装 `@semifold/plugin-sdk`：
 
 ```bash
-bun add --dev @semifold/plugin-sdk
+npm install --save-dev @semifold/plugin-sdk
 ```
 
-## 2. 导出元数据与入口函数
+## 2. 编写插件代码
 
-```ts title="plugins/game.ts"
+使用 `definePluginMetadata` 命名导出 `metadata`，并使用 `definePlugin` 默认导出同步或异步入口函数：
+
+```ts title="plugins/src/engine.ts"
 import {
+  createPluginDiagnostic,
   createPluginFailure,
   createPluginSuccess,
   definePlugin,
   definePluginMetadata,
   type PluginHostV1,
-  type PluginPackageInspectionV1,
 } from '@semifold/plugin-sdk';
 
-const ecosystem = 'com.example.game';
+const MANIFEST_PATTERN = '**/engine.json';
+
+interface EngineManifest {
+  name: string;
+  version: string;
+  private?: boolean;
+}
 
 export const metadata = definePluginMetadata({
-  ecosystem,
-  pluginVersion: '1.0.0',
-  readPatterns: ['packages/*/manifest.json'],
+  ecosystemId: 'com.example.engine',
+  pluginVersion: '0.1.0',
+  readPatterns: [MANIFEST_PATTERN],
 });
 
-async function inspectPackage(
-  id: string,
-  path: string,
-  host: PluginHostV1,
-): Promise<PluginPackageInspectionV1> {
-  const manifest = JSON.parse(
-    await host.readText(`${path}/manifest.json`),
-  ) as {
-    name: string;
-    version: string;
-    dependencies?: Record<string, string>;
-  };
+async function inspectPackage(id: string | null, dir: string, host: PluginHostV1) {
+  const manifestPath = dir === '.' ? 'engine.json' : `${dir}/engine.json`;
+  const raw = await host.readText(manifestPath);
+  const manifest = JSON.parse(raw) as EngineManifest;
 
   return {
-    id,
+    id: id ?? manifest.name,
     'manifest-name': manifest.name,
     version: manifest.version,
-    'version-source': { kind: 'package-manifest' },
-    ecosystem,
-    path,
-    publishable: true,
-    dependencies: Object.entries(manifest.dependencies ?? {}).map(
-      ([name, requirement]) => ({
-        'manifest-name': name,
-        kind: 'runtime',
-        requirement,
-      }),
-    ),
+    ecosystem: metadata['ecosystem-id'],
+    path: dir,
+    publishable: manifest.private !== true,
+    dependencies: [],
   };
 }
 
 export default definePlugin(async (request, host) => {
-  switch (request.operation) {
-    case 'discover': {
-      const manifests = await host.listFiles('packages/*/manifest.json');
-      const packages = await Promise.all(
-        manifests.map((manifest) => {
-          const path = manifest.slice(0, -'/manifest.json'.length);
-          return inspectPackage(path, path, host);
-        }),
-      );
-      return createPluginSuccess(request, { packages });
+  if (request.operation === 'discover') {
+    const files = await host.listFiles(MANIFEST_PATTERN);
+    const packages = [];
+    for (const file of files) {
+      const dir = file === 'engine.json' ? '.' : file.slice(0, -'/engine.json'.length);
+      packages.push(await inspectPackage(null, dir, host));
     }
-    case 'inspect': {
-      const { id, path } = request.input.package;
-      return createPluginSuccess(request, {
-        package: await inspectPackage(id, path, host),
-      });
-    }
-    case 'plan-edits':
-      return createPluginFailure(request, ecosystem, {
-        code: 'plan-edits-not-implemented',
-        message: '启用发布前，请先实现确定性的清单文件修改。',
-      });
+    return createPluginSuccess(request, { packages });
   }
+
+  if (request.operation === 'inspect') {
+    const pkg = await inspectPackage(request.package.id, request.package.path, host);
+    return createPluginSuccess(request, { package: pkg });
+  }
+
+  if (request.operation === 'plan-edits') {
+    const edits = [];
+    for (const pkg of request['workspace-packages']) {
+      if (!request['released-packages'].includes(pkg.id)) continue;
+      const nextVersion = request.versions[pkg.id];
+      if (!nextVersion) {
+        return createPluginFailure(request, [
+          createPluginDiagnostic({
+            code: 'MISSING_VERSION',
+            message: `缺少 ${pkg.id} 的目标版本`,
+            package: pkg.id,
+          }),
+        ]);
+      }
+
+      const manifestPath = pkg.path === '.' ? 'engine.json' : `${pkg.path}/engine.json`;
+      const raw = await host.readText(manifestPath);
+      const parsed = JSON.parse(raw) as EngineManifest;
+      parsed.version = nextVersion;
+
+      edits.push({
+        path: manifestPath,
+        expectation: { kind: 'existing' as const },
+        'new-content': `${JSON.stringify(parsed, null, 2)}\n`,
+        source: { kind: 'package-manifest' as const, package: pkg.id },
+      });
+    }
+    return createPluginSuccess(request, { edits });
+  }
+
+  return createPluginFailure(request, [
+    createPluginDiagnostic({
+      code: 'UNSUPPORTED_OPERATION',
+      message: `不支持的操作：${String(request)}`,
+    }),
+  ]);
 });
 ```
 
-这个初始版本可以安全测试发现和读取，但会拒绝写入版本。尚未准备好修改时返回失败，比成功返回不完整修改更安全。
+- 需要新建文件时，将 `expectation` 设为 `{ kind: 'missing' }`。
+- 需要更新多包共享的根依赖文件时，将 `source` 设为 `{ kind: 'workspace-dependencies', packages: [...] }`。
 
-## 3. 实现版本修改
+## 3. 打包为单文件 ESM
 
-遍历 `request.input['released-packages']` 中待发布的软件包，从 `request.input['workspace-packages']` 找到快照，再从 `request.input.versions` 取得目标版本。为每个目标返回一项或多项修改：
+将 TypeScript 源码打包成不含任何外部 `import` 语句的单个 `.js` 文件（例如使用 `bun build` 或 `esbuild`）：
 
-```ts
-{
-  path: 'packages/engine/manifest.json',
-  expected: {
-    kind: 'existing',
-    sha256: '<插件读取到的原始字节所对应的 sha256>',
-  },
-  'new-content': '{\n  "name": "engine",\n  "version": "1.1.0"\n}\n',
-  source: {
-    kind: 'package-version',
-    package: 'packages/engine',
-  },
-}
+```bash
+bun build plugins/src/engine.ts \
+  --outfile plugins/engine.js \
+  --target browser \
+  --format esm
 ```
 
-修改内部依赖要求时，来源使用 `dependency-version`，并同时写出所属软件包与被依赖软件包。修改共享工作区清单时，使用 `workspace-manifest`，列出共享版本修改和依赖。
+确认生成的 `plugins/engine.js` 中没有 `import` 声明，并且导出了 `metadata` 与 `default`。
 
-协议要求每个已有目标都携带 SHA-256。请把确定性的 SHA-256 实现一起打包进插件；Boa 宿主不会暴露 Node.js `crypto`。Semifold 会在应用修改前再次计算文件哈希，拒绝已经变化的内容，并继续执行路径与冲突检查。
-
-## 4. 生成一份 ESM 文件
-
-把 SDK 工具和其他源码全部打包进一份 ESM 文件，例如 `plugins/game.js`。配置中的最终文件必须满足：
-
-- 导出名为 `metadata` 的元数据；
-- 默认导出异步插件入口；
-- 不含运行时 `import`；
-- 不使用 Node.js 内置模块、动态模块加载、DOM 或不受支持的 Web API。
-
-<Availability status="planned">
-  Semifold 尚未提供计划中的 Vite 集成来自动完成打包检查。请让仓库现有的打包器内联依赖，并在注册前检查最终文件。
-</Availability>
-
-## 5. 注册插件
+## 4. 在 `.changes/config.toml` 中注册
 
 ```toml title=".changes/config.toml"
-[plugins."com.example.game"]
-path = "plugins/game.js"
-
-[resolver."com.example.game"]
-pre-check = { type = "command", command = "./scripts/game-version-exists" }
-publish = [{ command = "./scripts/publish-game-package" }]
+[plugins."com.example.engine"]
+path = "plugins/engine.js"
+# sha256 = "<shasum -a 256 plugins/engine.js 的输出>"
 ```
 
-配置表中的软件生态 ID 必须与 `metadata.ecosystem` 完全一致。打包结果稳定后，可以加入 `sha256`。只有插件确实需要访问某个 HTTPS 服务时，才加入对应的 `allowed-origins`。
+## 5. 同步并验证
 
-## 6. 发现并验证软件包
-
-```bash
-smif config sync --resolver com.example.game --check
-```
-
-审查建议的软件包 ID 和路径。去掉 `--check` 应用同步，然后在创建变更集之前实现并测试 `plan-edits`：
+运行配置同步与预演命令验证插件发现与版本规划：
 
 ```bash
-smif config sync --resolver com.example.game
+smif config sync
 smif status
-smif version --dry-run
+smif --dry-run version
 ```
 
-插件只负责提出候选修改。Semifold 仍然会验证完整的跨生态依赖图，并通过宿主控制的同一套文件执行器应用所有已接受的修改。
+Semifold 会在写入任何文件前对插件返回的路径、软件包 ID、文件哈希和编辑冲突执行完整校验。
 
-授予文件或网络权限前，请阅读[能力与安全边界](/zh/docs/plugins/capabilities/)。
+## 下一步
+
+- [沙箱能力与资源限制](/zh/docs/plugins/capabilities/)
+- [配置参考](/zh/docs/configuration/reference/#pluginsecosystem-id)

@@ -1,40 +1,77 @@
 ---
-title: 与 Agent 一起使用 Semifold
-description: 安装 Semifold Skill，并从已安装的 CLI 读取任务指引。
+title: 在 Agent 中使用 Semifold
+description: 通过离线 CLI Skill 发现、MCP 工具与纯 Markdown 文档入口，让编码 Agent 可靠地操作 Semifold。
 ---
 
-Semifold Skill 让 Agent 从已安装的 CLI 发现发布任务并读取操作指引。指引可离线使用，并与 CLI 版本保持一致。
+Semifold 为 AI 编码 Agent 提供三种可靠接入方式，无需解析网页 HTML，也不必猜测命令参数：
 
-## 安装 Skill
+1. **CLI Skill 发现（`smif skill`）**：内嵌在已安装 `smif` 二进制中的离线任务指南，与当前 CLI 版本严格一致。
+2. **MCP 服务（`smif mcp`）**：通过 stdio 暴露结构化 JSON 工具，用于查询、创建、更新和删除变更集。
+3. **纯 Markdown 文档入口**：文档站直接提供分语言索引与逐页 Markdown 文件。
 
-将 Skill 导出到一个新目录：
+## CLI Skill 发现（推荐用于终端型 Agent）
 
-```sh
-smif skill export --output ./semifold
-```
+分发的 Semifold Skill 是单个自包含的 `SKILL.md` 文件，用于引导 Agent 向当前安装的 CLI 查询任务指南：
 
-命令会创建包含 `SKILL.md` 的目录。将该目录放到 Agent 客户端支持的技能位置即可，导出目录的父目录需要已存在。
-
-也可以使用客户端的仓库技能安装功能，指定仓库 `noctisynth/semifold` 和路径 `skills/semifold`，安装 [Semifold Skill](https://github.com/noctisynth/semifold/tree/main/skills/semifold)。该技能采用 [Agent Skills 格式](https://agentskills.io/specification)。
-
-## 使用任务指引
-
-1. 运行 `smif skill list`，列出可用任务。
-2. 运行 `smif skill get <task>`，读取任务指引。
-3. 通过返回的 `data.commands` 查找命令帮助，再按 `data.instructions` 执行。
-
-例如：
-
-```sh
+```bash
+smif skill list --language zh
+smif skill get changeset --language zh
 smif skill get release --language zh
 ```
 
-使用 `--language en` 可读取英文指引。省略该选项时，中文系统 locale 使用中文，其他 locale 使用英文。JSON 响应格式见 [skill 命令参考](/zh/docs/commands/skill/)。
+- `smif skill list` 以 JSON 返回当前版本支持的任务 ID（`init`、`config`、`changeset`、`status`、`release`）及简要说明。
+- `smif skill get <task>` 返回匹配当前 CLI 版本的完整任务说明，以及可用于 `smif <command> --help` 的关联命令路径。
+- 两条命令完全离线运行，不依赖已初始化的仓库，也不访问网络。
 
-读取指引和执行任务使用同一个可执行文件。升级或切换可执行文件后，重新读取任务列表和指引。只要 CLI 支持相同的发现协议，已安装的 Skill 入口可以继续使用。
+将 Skill 导出到新目录供客户端加载：
 
-## 浏览指南
+```bash
+smif skill export --output ~/.agents/skills/semifold
+```
 
-任务指南覆盖[初始化](/zh/docs/agent-tasks/init/)、[配置维护](/zh/docs/agent-tasks/config/)、[变更集](/zh/docs/agent-tasks/changeset/)、[发布计划检查](/zh/docs/agent-tasks/status/)和[发布流程](/zh/docs/agent-tasks/release/)，并提供[通用准备与验证步骤](/zh/docs/agent-tasks/shared/)。
+或通过技能包管理器安装：
 
-需要 Markdown 产品文档时，可以使用[英文索引](/llms.txt)、[中文索引](/zh/llms.txt)或[双语全文](/llms-full.txt)。每个文档页面也提供对应的 Markdown 链接。
+```bash
+npx skills add noctisynth/semifold --skill semifold
+```
+
+切换可执行文件或升级 Semifold 版本后，应使用同一个可执行文件重新调用 `smif skill list` / `get` 刷新指南。详细 JSON 字段与选项见 [`smif skill` 命令说明](/zh/docs/commands/skill/)。
+
+## MCP 服务（推荐用于 IDE 与对话客户端）
+
+在客户端配置中启动 Semifold 的 stdio MCP 服务，即可用结构化工具管理变更集：
+
+```json
+{
+  "mcpServers": {
+    "semifold": {
+      "command": "smif",
+      "args": ["mcp", "--project-root", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+服务提供四个工具：`get_changeset`、`create_changeset`、`update_changeset`、`delete_changeset`，通过 SHA-256 `revision` 防止并发覆盖，并支持全局 `--dry-run`。完整工具参数与错误码见 [MCP 服务集成](/zh/docs/automation/mcp/)。
+
+## 纯 Markdown 文档入口
+
+联网 Agent 如需查阅更完整的配置或工作流文档，可直接读取站点索引：
+
+- 中文索引：[https://semifold.noctisynth.org/zh/llms.txt](https://semifold.noctisynth.org/zh/llms.txt)
+- 英文索引：[https://semifold.noctisynth.org/llms.txt](https://semifold.noctisynth.org/llms.txt)
+- 双语全文：[https://semifold.noctisynth.org/llms-full.txt](https://semifold.noctisynth.org/llms-full.txt)
+
+每个网页同时通过 `<link rel="alternate" type="text/markdown">` 指向对应的纯 Markdown 页面（例如 `/markdown/zh/commands/ci.md`）。
+
+## 安全协作建议
+
+- **用完整参数替代交互**：Semifold 不提供 `--non-interactive` 参数；传齐所需参数后命令不会读取 stdin。
+- **先预览再写入**：变更前优先运行 `smif status`、`smif config sync --check` 或 `--dry-run`。
+- **遵守授权范围**：创建变更集不代表已获授权推送分支、合入 Pull Request 或发布软件包。
+
+## 相关页面
+
+- [Agent 任务指南](/zh/docs/agent-tasks/shared/)
+- [MCP 服务集成](/zh/docs/automation/mcp/)
+- [`smif skill` 命令说明](/zh/docs/commands/skill/)

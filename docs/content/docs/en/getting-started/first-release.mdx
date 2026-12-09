@@ -1,180 +1,163 @@
 ---
-title: Make your first release
-description: Initialize a small repository, record a change, review affected packages, update versions, and publish.
+title: Your first release
+description: Initialize a repository, create a changeset, preview the release plan, and complete a release through GitHub Actions or locally.
 ---
 
-This tutorial follows the normal interactive CLI. You will create Semifold configuration, record one changeset, inspect the packages affected by it, update files, and prepare a registry publish.
+This tutorial walks through a complete Semifold release cycle—from `smif init` to publishing—using an interactive local setup and either GitHub Actions (recommended) or manual local commands.
 
-## Before you start
+## Prerequisites
 
-Use a Git repository whose default branch is `main` and whose worktree is clean. The example assumes at least one valid Rust package with a `Cargo.toml`; the same lifecycle applies to other built-in ecosystems.
+- Semifold installed ([Installation](/docs/getting-started/installation/))
+- A Git repository with at least one package (Rust, Node.js, Python, or C++)
 
-Install Semifold first if `smif --version` does not work. The [installation guide](/docs/getting-started/installation/) lists every supported method.
+<Steps>
+<Step>
+### Initialize the repository
 
-## 1. Initialize the repository
-
-Run this from the repository root:
+Run `smif init` from the repository root:
 
 ```bash
 smif init
 ```
 
-The prompts guide you through:
+Semifold walks you through five prompts:
 
-1. which package ecosystems to discover;
-2. the base and release branch names;
-3. default changelog categories;
-4. whether to generate GitHub Actions workflows.
+1. **Ecosystem resolvers**: Select the ecosystems present in your repository (`rust`, `nodejs`, `python`, `cpp`).
+2. **Default changelog tags**: Whether to generate standard `[tags]` (`feat`, `fix`, `perf`, `refactor`, `chore`).
+3. **Base branch**: Your main integration branch (for example, `main`).
+4. **Release branch**: A separate branch maintained for release pull requests (for example, `release`). It must differ from the base branch.
+5. **GitHub Actions**: Whether to generate workflow files under `.github/workflows/`.
 
-For this tutorial, select Rust, keep `main` and `release`, accept the default categories, and generate the workflows.
+`smif init` scans the selected ecosystems and writes `.changes/config.toml` (plus workflow files if enabled). Review the generated `[packages]` entries and commit them.
 
-<ExpectedOutput title="Files created">
+<Callout type="warn">
+  If you generated GitHub Actions workflows, enable repository workflow permissions before your first CI run: open **Settings → Actions → General → Workflow permissions**, choose **Read and write permissions**, and check **Allow GitHub Actions to create and approve pull requests**. Also add the registry credentials your packages need (such as `CARGO_REGISTRY_TOKEN`, `NODE_AUTH_TOKEN`, or OIDC trusted publishing).
+</Callout>
+</Step>
 
-<Files>
-  <Folder name=".changes" defaultOpen>
-    <File name="config.toml" />
-  </Folder>
-  <Folder name=".github" defaultOpen>
-    <Folder name="workflows" defaultOpen>
-      <File name="semifold-ci.yaml" />
-      <File name="semifold-status.yaml" />
-    </Folder>
-  </Folder>
-</Files>
+<Step>
+### Record a changeset
 
-</ExpectedOutput>
-
-Open `.changes/config.toml`. Under `[packages]`, confirm that each discovered package has the expected path and resolver. The table key is its stable `PackageId`, which may differ from the manifest's registry name.
-
-If this repository was already initialized and packages later changed, use `smif config sync` instead of running `init --force` again.
-
-### Configure GitHub Actions permissions
-
-Before running the generated workflows, open the repository's **Settings → Actions → General → Workflow permissions**, then:
-
-1. Select **Read and write permissions** so the release workflow can push prepared version commits.
-2. Enable **Allow GitHub Actions to create and approve pull requests** so it can create or update the release pull request.
-
-Save the settings before continuing. Organization or enterprise policy can prevent these repository-level options from being enabled; in that case, ask an administrator to allow them at the higher level. See GitHub's [repository Actions settings documentation](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#setting-the-permissions-of-the-github_token-for-your-repository).
-
-## 2. Make one user-visible change
-
-Change a public API or another behavior that users will notice. Keep the change small enough that its version impact is easy to judge.
-
-Now record the release intent:
+After making a code change, create a changeset:
 
 ```bash
 smif commit
 ```
 
-Choose the changed package, select `patch`, `minor`, or `major`, choose a changelog category, give the changeset a short name such as `add-api`, and write a user-facing summary.
+(You can also run the shorter alias `smif add`.)
 
-Semifold creates a file like:
+Follow the prompts:
 
-```md title=".changes/add-api.md"
+1. **Changeset name**: Short identifier for the filename (for example, `add-api` creates `.changes/add-api.md`).
+2. **Packages**: Select one or more packages (skipped automatically if the workspace has only one package).
+3. **Changelog tag**: Choose a tag from `[tags]` (skipped if `[tags]` is empty).
+4. **Bump level**: Choose `patch`, `minor`, or `major` for each selected package.
+5. **Summary**: Describe the change for the changelog.
+
+The resulting file looks like this:
+
+```markdown title=".changes/add-api.md"
 ---
-my-package: "minor:feat"
+core: "minor:feat"
 ---
 
-Add the public API.
+Add the public streaming API.
 ```
 
-`minor` requests the version increase. `feat` chooses the changelog section; it does not select a release channel.
+Commit `.changes/add-api.md` alongside your code changes.
+</Step>
 
-Commit the changeset with the code change so reviewers can evaluate both together.
+<Step>
+### Preview the release plan
 
-## 3. Review affected packages
+Before any version file changes, preview what Semifold will do:
 
 ```bash
 smif status
 ```
 
-<ExpectedOutput title="What to verify">
+<ExpectedOutput title="Example smif status output">
+```text
+Release Plan
+  Changesets   1
+  Packages     2
+  Fingerprint  a1b2c3d4e5f6
 
-- your package appears with the expected current and target versions;
-- its direct reason points to the changeset file named `.changes/add-api.md`;
-- any additional package has an understandable dependency-propagation reason;
-- the final message says the release plan is ready, not that files were changed.
-
+Package   Current  Next   Bump   Reasons
+core      0.1.0    0.2.0  minor  changeset
+cli       0.1.0    0.1.1  patch  dependency
+```
 </ExpectedOutput>
 
-If a package or version is wrong, stop here. Correct the changeset, package ID, or dependency configuration and run `smif status` again.
+`smif status` shows every package that will bump, its next version, and why it is included (`changeset`, `dependency`, or `shared version`). It never writes files.
+</Step>
 
-## 4. Choose the automated or manual path
+<Step>
+### Release with GitHub Actions (recommended)
 
-If `smif init` generated the GitHub Actions workflows, the recommended path stops using local release commands here:
+If you enabled GitHub Actions during `smif init`:
 
-1. push the code change and `.changes/add-api.md`, then merge that pull request into `main`;
-2. the generated workflow runs `smif ci`, updates the configured `release` branch, and creates or refreshes its release pull request;
-3. review the generated versions and changelogs in that release pull request, then merge it into `main`;
-4. the next workflow run sees no pending changesets and publishes the prepared package versions in dependency order.
+1. Open a pull request containing your code and `.changes/add-api.md`. The status workflow posts a comment previewing the release plan.
+2. Merge the pull request into your base branch (`main`).
+3. `smif ci` runs on `main`, sees the pending changeset, updates versions and changelogs, deletes the applied changeset, pushes the `release` branch, and opens (or updates) the release pull request.
+4. Review and merge the release pull request when you are ready to ship.
+5. `smif ci` runs again on `main`. With no pending changesets left, it runs registry pre-checks, publishes every unpublished package in dependency order, and creates GitHub Releases for eligible packages.
 
-Do not also run `smif version` or `smif publish` locally for the same release. Continue below only when the repository does not use the generated workflow, or when you are deliberately learning and testing the manual mechanism in a disposable repository.
+You do not need to run `smif version` or `smif publish` locally when using GitHub Actions.
+</Step>
+</Steps>
 
-## 5. Manually preview and apply version changes
+## Manual local release (without GitHub Actions)
 
-Preview the file and command work first:
+If you release manually instead of using GitHub Actions, run these commands from a clean working tree on your base branch:
 
-```bash
-smif version --dry-run
-```
+1. **Dry-run the version updates** (checks file hashes, renders templates, and previews changes without modifying files):
 
-The preview does not apply normal version side effects. A configured command runs during the preview only when its configuration explicitly says `dry-run = true`; such a command must be safe to run repeatedly.
+   ```bash
+   smif --dry-run version
+   ```
 
-When the preview matches your intent, apply it:
+2. **Apply version and changelog edits**:
 
-```bash
-smif version
-```
+   ```bash
+   smif version
+   ```
 
-Semifold updates package versions and eligible internal requirements, writes changelogs, runs configured post-version work, and consumes applied changesets.
+   This updates manifests and `CHANGELOG.md`, runs any configured `post-version` commands (such as `cargo generate-lockfile`), and removes the applied changesets once everything succeeds. Commit and push the updated files.
 
-Review the Git diff and run the repository's normal tests. Commit these generated files to the `release` branch, or let the generated GitHub Actions workflow maintain the release pull request.
+3. **Dry-run and publish**:
 
-## 6. Manually publish
+   ```bash
+   smif --dry-run publish
+   smif publish
+   ```
 
-After the version changes reach the branch used for publishing, provide the registry credentials required by the selected ecosystems.
+   `smif publish` runs read-only registry pre-checks first, skips any version that is already published, and runs your configured `prepublish` and `publish` commands in dependency order. Pass `--allow-dirty` only if you intentionally want to run `version` or `publish` with uncommitted local changes.
 
-Preview the publish run:
+   Note that local `smif publish` skips GitHub Release creation (GitHub Releases run automatically inside GitHub Actions).
 
-```bash
-smif publish --dry-run
-```
+## Non-interactive usage (scripts and CI)
 
-This validates package ordering and runs read-only registry pre-checks without publishing packages or creating Forge releases.
-
-When the preview is correct:
-
-```bash
-smif publish
-```
-
-Packages publish in dependency order. The final report distinguishes successful, skipped, failed, and not-started packages. In CI, add `--github-release` when the configured GitHub Releases and assets should also be created.
-
-## If something fails
-
-- <strong>Package not found:</strong> use the `PackageId` key from `[packages]` in `.changes/config.toml`, not a guessed registry name.
-- <strong>Worktree is dirty:</strong> inspect and commit unrelated files first. `--allow-dirty` means you deliberately accept the current diff as input; it does not clean the repository.
-- <strong>Registry version already exists:</strong> Semifold skips that registry command. When GitHub Releases are enabled, it may still create a missing release; an existing release does not trigger asset recovery.
-- <strong>Publish partially fails:</strong> use the final successful, failed, and not-started states to repair the failing credential, pre-check, or command before retrying. Do not manually republish a version confirmed to exist.
-
-## Automation after the workflow is clear
-
-Interactive prompts are the normal learning and local-maintenance path. CI systems and constrained environments can provide the same answers as flags:
+Every prompt in `smif init` and `smif commit` has an equivalent CLI flag. When all required flags are provided, commands run without reading stdin:
 
 ```bash
-smif init --resolvers rust \
+smif init \
+  --resolvers rust \
+  --resolvers nodejs \
+  --default-tags \
   --base-branch main \
   --release-branch release \
-  --default-tags \
   --github-actions
 
-smif commit --name add-api \
-  --package my-package=minor \
+smif commit \
+  --name add-api \
+  --package core=minor \
   --tag feat \
-  --summary "Add the public API."
+  -m "Add the public streaming API."
 ```
 
-These flags are an automation compatibility surface, not a different release model.
+## Next steps
 
-You now have the complete basic lifecycle: discover packages, record a changeset, update related versions and changelogs, and publish in dependency order. Continue with the [configuration overview](/docs/configuration/overview/) when the repository needs more policy.
+- [Understand the release workflow in depth](/docs/workflow/changesets/)
+- [Configure GitHub Actions & workflow outputs](/docs/automation/github-actions/)
+- [Explore `.changes/config.toml`](/docs/configuration/overview/)

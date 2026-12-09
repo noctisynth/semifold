@@ -1,49 +1,43 @@
 ---
 title: Configuration reference
-description: Field-by-field reference for the current .changes/config.toml schema.
+description: Complete field-by-field reference for .changes/config.toml, pre-checks, commands, plugins, and template variables.
 ---
 
-Semifold accepts TOML configuration at `.changes/config.toml`. Field names use kebab-case. JSON configuration and unknown fields are not part of the supported configuration contract.
+Semifold reads configuration from `.changes/config.toml` or `.changesets/config.toml`. JSON configuration (`config.json`) is rejected with an unsupported-format error. All keys use `kebab-case`; `snake_case` keys are not accepted at runtime (upgrade them with `smif config migrate`). Unknown TOML fields are ignored when loading and preserved by `smif config sync`.
 
 ## `[branches]`
-
-| Field | Type | Required | Meaning |
-| --- | --- | --- | --- |
-| `base` | string | yes | Branch that normal development and release preparation start from. |
-| `release` | strict MiniJinja template string | yes | Automation-maintained branch for prepared version changes and the release pull request; it must not resolve to `base`. |
-
-The release branch is owned by the release automation: `smif ci` force-updates it and opens or refreshes a pull request from it to `base`. Semifold does not interpret `release = "main"` as a trunk-release strategy. A fixed release branch must differ from `base`, and a template must also render to a different branch. Matching fixed names are rejected when the configuration is loaded; a matching template result is rejected before version files, branches, or remote refs are changed.
-
-A value without template syntax remains a fixed branch name. To derive a branch from the current version decision, use `release.plan.fingerprint`, `release.plan.common_version`, or read `release.plan.packages["<PackageId>"].next_version` through a stable `PackageId`:
 
 ```toml
 [branches]
 base = "main"
-release = 'release/v{{ release.plan.packages["semifold"].next_version }}'
+release = "release"
 ```
 
-The template uses strict variable checks. Rendering fails instead of inventing an ambiguous branch when the referenced package is not in this release or the plan has no common version.
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `base` | string | Yes | Literal name of the integration branch (for example, `main`). |
+| `release` | string | Yes | Dedicated release branch managed by `smif ci`. May be a literal name or a strict MiniJinja template using `release.*` (for example, `release/{{ release.plan.fingerprint }}`). |
+
+Both static and rendered `branches.release` values must differ from `branches.base`. Invalid branch refs or values matching `branches.base` fail before files or branches are modified.
 
 ## `[release]`
 
-Optional strict MiniJinja templates customize the commit created on the release branch and the title of its pull request:
+Optional workspace-level release commit and pull request templates:
 
 ```toml
 [release]
 commit-message = "chore(release): {{ release.plan.fingerprint }}"
-pull-request-title = 'chore(release): {{ release.plan.packages["semifold"].next_version }}'
+pull-request-title = "chore(release): bump versions"
 ```
 
-| Field | Type | Default | Meaning |
+| Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `commit-message` | strict MiniJinja template string | `chore(release): bump versions` | Complete Git commit message; multiline output is allowed. |
-| `pull-request-title` | strict MiniJinja template string | `chore(release): bump versions` | GitHub pull request title; output must be one non-empty line. |
-
-Both templates expose only the same `release.*` context as `branches.release`. Omit the fields or the whole section to retain the defaults. `smif init` and `smif config sync` do not write this optional section automatically. Invalid templates fail before version files or changesets are modified.
+| `commit-message` | string | `"chore(release): bump versions"` | Strict MiniJinja template (`release.*` scope). Rendered output must be non-empty. |
+| `pull-request-title` | string | `"chore(release): bump versions"` | Strict MiniJinja template (`release.*` scope). Rendered output must be a non-empty single line. |
 
 ## `[tags]`
 
-A map from changeset tag to changelog heading:
+Maps optional changeset tags to `CHANGELOG.md` headings:
 
 ```toml
 [tags]
@@ -51,135 +45,158 @@ feat = "New Features"
 fix = "Bug Fixes"
 ```
 
-Every tag used in a changeset must exist here. A tag does not choose a release channel.
+Tags only organize changelog sections and never affect versions or release channels. Entries without a tag fall under `Changes`.
 
 ## `[changelog]`
 
-| Field | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `template` | string | built-in template | MiniJinja template for a complete release block. |
-| `changeset-template` | string | built-in template | MiniJinja template for one changeset entry. |
-
-`smif init` writes the built-in templates so they can be discovered and customized. Keep the stable release marker required by Semifold when replacing a complete release template.
-
-## `[packages.<PackageId>]`
+Optional workspace-wide strict MiniJinja string templates:
 
 ```toml
-[packages.web]
-path = "packages/web"
-resolver = "nodejs"
-publish = false
+[changelog]
+template = """..."""
+changeset-template = """..."""
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `template` | string | Renders a package's release block. Omit to use the built-in default. |
+| `changeset-template` | string | Renders a single changeset entry. Omit to use the built-in default. |
+
+- Both templates are validated before any file is modified (including under `--dry-run`) and must produce non-empty output.
+- Semifold automatically wraps custom release blocks with `<!-- semifold:release version=... -->` and `<!-- semifold:release:end -->`. **Do not emit these markers inside your templates**, or validation will fail.
+- See [Changelogs](/docs/versioning/changelogs/) for examples and the full variable reference.
+
+## `[packages.<id>]`
+
+Each table under `[packages]` defines one package. The table key is its repository-wide **Package ID**.
+
+```toml
+[packages.my-cli]
+path = "crates/my-cli"
+resolver = "rust"
 channel = "rc"
-channel-bump = "minor"
-depends-on = ["native-core"]
+depends-on = ["my-core"]
+publish = true
 github-release = true
-assets = [
-  "dist/*.wasm",
-  { path = "dist/cli", name = "semifold-linux-x64" },
-]
+assets = ["artifacts/my-cli-*"]
 ```
 
-| Field | Type | Default | Meaning |
+| Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | path | required | Package root relative to the repository. |
-| `resolver` | ecosystem ID | required | Built-in adapter or registered plugin used for this package. |
-| `publish` | boolean | manifest or plugin discovery result | Whether Semifold runs registry pre-checks and publish commands for this package. Omitted configuration does not write the field. |
-| `channel` | string | `stable` | Stable or named release channel such as `rc` or `beta`. |
-| `channel-bump` | `preserve`, `patch`, `minor`, or `major` | none | One-shot stable-base bump for the next transition into the named channel. |
-| `depends-on` | PackageId array | `[]` | Supplemental internal dependency edges that are not represented by manifests. |
-| `github-release` | boolean | public package: `true`; private package: `false` | Overrides GitHub Release creation policy. |
-| `assets` | string or `{ path, name }` array | `[]` | Files or globs uploaded to the package's GitHub Release. |
+| `path` | string | Yes | Relative path from repository root using `/` separators (`.` for repository root). Must stay inside the repository root. |
+| `resolver` | string | Yes | Built-in ecosystem (`rust`, `nodejs`, `python`, `cpp`) or a registered plugin ecosystem ID. |
+| `channel` | string | No | Release channel name (`alpha`, `beta`, `rc`, etc.). Omit (or use `"stable"`) for stable releases. Empty strings are rejected. |
+| `channel-bump` | string | No | One-time base-version override (`preserve`, `patch`, `minor`, `major`) managed by `smif config channel set --bump`. Applied once on first transition from `stable` to a named channel and deleted after `smif version` (including all `post-version` hooks) succeeds. |
+| `depends-on` | string[] | No | Explicit internal dependencies by Package ID (same-ecosystem or cross-ecosystem). Always propagates at least a `patch` bump when a listed dependency releases. |
+| `publish` | boolean | No | Overrides native manifest publishability (`Cargo.toml` `publish = false`, `package.json` `"private": true`). Controls registry pre-checks and `prepublish`/`publish` commands only. |
+| `github-release` | boolean | No | Overrides GitHub Release creation in GitHub Actions. Defaults to the effective `publish` value. |
+| `assets` | string[] | No | Repository-relative file paths or globs uploaded to the package's GitHub Release. Expanded **after** the package's publish commands succeed; missing explicit files or unmatched globs fail the package. |
 
-The legacy `version-mode` field remains readable for migration. New configuration should use `channel`.
+## Resolver settings
 
-`publish` is an ecosystem-independent explicit override. `publish = false` keeps Python, C++, or an internal tool out of the registry flow. `publish = true` overrides Rust `publish = false`, Node.js `private: true`, or a private marker returned by a plugin. The override changes Semifold's effective publishability only: it neither edits the native manifest nor bypasses restrictions enforced by tools such as `cargo publish` and `npm publish`.
-
-The default `github-release` policy uses effective publishability after this override: publishable packages default to enabled and private packages to disabled. Explicit `github-release = true` or `false` still controls Forge behavior independently.
-
-## `[plugins.<ecosystem-id>]`
-
-```toml
-[plugins."com.example.game"]
-path = "plugins/game.js"
-sha256 = "64-lowercase-hex-characters"
-allowed-origins = ["https://api.example.com"]
-```
-
-| Field | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `path` | path | required | Repository-relative path to one bundled ESM file. |
-| `sha256` | string | none | Optional lowercase SHA-256 content pin. |
-| `allowed-origins` | HTTPS origin array | `[]` | Exact origins the plugin may access through `fetch`. Paths, wildcards, credentials, and non-HTTPS origins are rejected. |
-
-The plugin's exported metadata separately declares `read-patterns`. Both the metadata declaration and host validation must allow a file read.
-
-## `[resolver.<ecosystem-id>]`
-
-Resolver configuration owns publishing behavior even when package discovery and version edits come from a plugin.
-
-| Field | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `pre-check` | HTTP or command object | none | Checks whether the target package version already exists. |
-| `prepublish` | command array | `[]` | Commands executed before this ecosystem's publish command. |
-| `publish` | command array | `[]` | Commands that publish the package to its registry. |
-| `post-version` | command array | `[]` | Commands executed after package and changelog file edits are applied. |
-
-### HTTP pre-check
+Configure per-ecosystem pre-checks and lifecycle commands under `[resolver.<id>]`, where `<id>` is a built-in ecosystem or plugin ecosystem ID:
 
 ```toml
 [resolver.rust.pre-check]
 type = "http"
 url = "https://crates.io/api/v1/crates/{{ package.name }}/{{ package.version }}"
-extra-headers = { User-Agent = "Example release automation" }
-retry = [2, 5, 15]
+retry = [2, 5, 15, 30]
+
+[[resolver.rust.post-version]]
+command = "cargo"
+args = ["generate-lockfile"]
+dry-run = true
+
+[[resolver.rust.prepublish]]
+command = "cargo"
+args = ["check"]
+dry-run = true
+
+[[resolver.rust.publish]]
+command = "cargo"
+args = ["publish"]
 ```
 
-HTTP status `200` means the version exists and `404` means it does not. Other statuses fail the pre-check. `retry` contains delays in seconds for retryable failures and may be combined with a bounded `Retry-After` response.
+### Pre-checks
 
-### Command pre-check
+#### HTTP pre-check (`type = "http"`)
 
-```toml
-[resolver.internal.pre-check]
-type = "command"
-command = "./scripts/version-exists"
-args = ["--json-lines"]
-extra-env = { REGISTRY = "internal" }
-```
-
-The command runs in the package directory. stdin receives one line of `PublishPackageContext` JSON followed by a newline. stdout must contain exactly one line: `{"exists": true}` or `{"exists": false}`.
-
-A start failure, non-zero exit, invalid JSON, or extra non-empty stdout content fails preflight. stderr is inherited for diagnostics. Command pre-checks run during both normal publishing and global `--dry-run`, so the script must be read-only and safe to repeat.
-
-### Command entries
-
-```toml
-[[resolver.nodejs.publish]]
-command = "npm"
-args = ["publish", "--provenance", "--access", "public", "--tag", "rc"]
-extra-env = { NPM_CONFIG_PROVENANCE = "true" }
-stdout = "inherit"
-stderr = "inherit"
-dry-run = false
-```
-
-| Field | Type | Default | Meaning |
+| Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `command` | string | required | Executable without shell expansion. |
-| `args` | string array | `[]` | Arguments passed directly to the executable. |
-| `extra-env` | string map | `{}` | Additional environment variables. Avoid putting credentials in committed configuration. |
-| `stdout` / `stderr` | `inherit`, `pipe`, or `null` | `inherit` | Child-process output policy. |
-| `dry-run` | boolean | `false` | Whether this command is explicitly safe to run during `--dry-run`. |
+| `type` | `"http"` | Required | Discriminator for HTTP registry checks. |
+| `url` | string | Required | Strict template rendered with publish `package.*` variables. |
+| `retry` | integer[] | `[]` (`smif init` writes `[2, 5, 15, 30]`) | Backoff delays in seconds. Retries transport errors and HTTP `408`, `425`, `429`, `500`, `502`, `503`, `504`, honoring `Retry-After` when present. |
+| `extra-headers` | table | `{}` | Additional request headers (string values). Semifold sends a default `User-Agent` that you can override case-insensitively via `extra-headers`. Request headers are never printed in error logs. |
 
-Semifold does not interpret shell operators inside `args`; use a script when a workflow requires pipes or compound shell behavior.
+HTTP `200` marks the version as already published; `404` marks it as not yet published; all other statuses abort publishing before any publish command runs.
 
-## Template variables
+#### Command pre-check (`type = "command"`)
 
-Registry URLs and configured commands use package-scoped template context. Common values include:
+```toml
+[resolver.custom.pre-check]
+type = "command"
+command = "./scripts/check-version"
+args = []
+```
 
-| Variable | Meaning |
-| --- | --- |
-| `{{ package.name }}` | Manifest or registry name. |
-| `{{ package.version }}` | Version being checked or published. |
-| `{{ package.path }}` | Package path relative to the repository. |
+Runs in the package directory during both normal `publish` and `--dry-run`:
 
-The changelog templates receive a richer structured context. Keep template customization separate from registry command configuration and validate changes with `smif status` and `smif version --dry-run`.
+- **stdin**: One line of JSON followed by `\n` containing:
+  ```json
+  {
+    "id": "my-pkg",
+    "name": "my-pkg",
+    "ecosystem": "rust",
+    "version": "1.2.0",
+    "tag": "my-pkg-v1.2.0",
+    "path": "crates/my-pkg",
+    "private": false
+  }
+  ```
+- **stdout**: Must be a single JSON line `{"exists": true}` or `{"exists": false}`.
+- **stderr**: Inherited for diagnostics.
+- **Exit code**: Must be `0`; non-zero exit, invalid JSON, or extra stdout content fails the pre-check.
+
+### Lifecycle commands (`post-version`, `prepublish`, `publish`)
+
+Each entry is an array-of-tables item (`[[resolver.<id>.<phase>]]`) executed directly without a shell (shell operators like `&&` or pipes are not interpreted unless you explicitly invoke a shell):
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `command` | string | Required | Executable name or path. |
+| `args` | string[] | `[]` | Argument list. |
+| `extra-env` | table | `{}` | Additional environment variables (`KEY = "value"`). |
+| `stdout` | `"inherit"` \| `"null"` | `"inherit"` | Standard output handling. |
+| `stderr` | `"inherit"` \| `"null"` | `"inherit"` | Standard error handling. |
+| `dry-run` | boolean | `false` | When `true`, this command still executes during global `--dry-run`. |
+
+- `post-version` runs once per affected package after `smif version` writes manifests and changelogs, and **does not render templates**.
+- `prepublish` and `publish` run in the package directory during `smif publish` and render `args` and `extra-env` values using the publish template scope.
+
+## `[plugins.<ecosystem-id>]`
+
+Registers repository-local JavaScript ecosystem plugins:
+
+```toml
+[plugins."com.example.engine"]
+path = "plugins/engine.js"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+allowed-origins = ["https://registry.example.com"]
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| Table key (`<ecosystem-id>`) | string | Yes | Lowercase ASCII dot-separated segments (each segment starts with a letter, ends with a letter or digit, may contain hyphens, max 128 bytes). Cannot override `rust`, `nodejs`, `python`, or `cpp`. |
+| `path` | string | Yes | Repository-relative path to a bundled single-file `.js` ESM module (max 1 MiB). |
+| `sha256` | string | No | Optional 64-character lowercase hex SHA-256 digest lock verified before loading. |
+| `allowed-origins` | string[] | No | Exact HTTPS origins (`https://host[:port]`) the plugin may call with `fetch`. Defaults to `[]` (all network calls denied). |
+
+## Template variables reference
+
+All templates use strict MiniJinja mode: referencing an undefined variable (including `release.plan.common_version` when packages have differing versions) fails immediately.
+
+| Scope | Used by | Available variables |
+| --- | --- | --- |
+| **Workspace release** | `branches.release`, `[release].commit-message`, `[release].pull-request-title` | `release.plan.packages` (map by Package ID), `release.plan.changesets` (ID list), `release.plan.common_version` (only when all released packages share one version), `release.plan.fingerprint`, `release.repository`, `release.ci` |
+| **Publish package** | `[resolver.<id>].pre-check.url`, `prepublish` & `publish` `args` / `extra-env` | `package.id`, `package.name`, `package.ecosystem`, `package.version`, `package.tag`, `package.path`, `package.private`, `repository`, `ci` |
+| **Changelog** | `[changelog].template`, `[changelog].changeset-template` | Workspace `release.*` + version `package.*` + `changesets`, `sections`, `dependency_updates`, `section`, `changeset` — see [Changelogs](/docs/versioning/changelogs/#template-variables) |

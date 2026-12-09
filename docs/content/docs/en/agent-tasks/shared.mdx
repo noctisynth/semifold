@@ -5,12 +5,14 @@ skillTask: shared
 skillCommands: []
 ---
 
-Use the installed `smif` or `semifold` executable that supplied this guide. Run the related command's `--help` for exact arguments. Refresh the guide after upgrading or switching executables.
+Use the same installed `smif` (or `semifold`) executable that provided this guide. Run `smif <command> --help` for exact flags, and refresh this guide whenever the executable or its version changes.
 
-Read the repository instructions, Git diff, changeset configuration, and release workflow. The default configuration is `.changes/config.toml`. Package arguments use the keys in `[packages]`, and tags use the configured tag names.
+Before running commands, inspect repository instructions, Git status, and `.changes/config.toml` (or `.changesets/config.toml`). Package arguments always use the keys under `[packages]`, and tag arguments use the keys under `[tags]`.
 
-Follow the repository's release workflow and the requested task scope. Check hooks and configured commands before previewing version or publish operations. `--dry-run` skips Semifold-managed mutations; configured commands explicitly enabled for dry run can still execute. Publish preflight can access registries and run configured pre-checks.
+Semifold does not use a `--non-interactive` flag: provide every required option explicitly so commands never wait on stdin. Global `--debug` prints diagnostic logs to stderr without exposing tokens or secrets.
 
-After changes, review the Git diff and run the repository's relevant checks. Report affected packages and the resulting state. If an operation fails, use its reported stage and partial results to choose the recovery steps in the task guide.
+Preview before mutating whenever possible. Global `--dry-run` skips Semifold-managed writes, registry changes, GitHub Releases, and PR comments, while configured commands explicitly marked `dry-run = true` and read-only publish pre-checks still run.
 
-For additional command details, use the [command reference](https://semifold.noctisynth.org/docs/commands/reference/) or the [documentation index](https://semifold.noctisynth.org/llms.txt).
+After applying changes, review `git diff` and run the repository's checks. Report affected packages and the resulting state. When a command fails, inspect its reported stage and partial status before retrying.
+
+See the [CLI reference](https://semifold.noctisynth.org/docs/commands/reference/) or [documentation index](https://semifold.noctisynth.org/llms.txt).

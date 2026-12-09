@@ -1,31 +1,28 @@
 ---
-title: MCP 工具
-description: 启动通过标准输入输出提供、具有版本修订保护的变更集增删改查 MCP 服务器。
+title: MCP 服务（mcp）
+description: 通过 stdio 启动 Semifold 的 Model Context Protocol 服务，提供结构化变更集 CRUD 工具。
 ---
 
-`smif mcp` 在标准输入输出上启动 JSON-RPC MCP 服务器。它用于已经配置的 MCP 客户端，不是交互式终端命令。
+`smif mcp` 通过 stdio 启动 Model Context Protocol（MCP）服务，向 AI 客户端暴露结构化的变更集读写工具。
 
 ```bash
-smif mcp
+smif mcp --project-root /path/to/repo
 ```
 
-默认情况下，Semifold 从当前目录查找项目。如果 MCP 客户端不是从仓库目录启动服务器，可以使用 `--project-root /path/to/repository` 明确指定仓库根目录。项目采用延迟加载，因此一次无效工具请求不会终止服务器。
+## 参数选项
 
-## 已发布工具
+| 选项 | 说明 |
+| --- | --- |
+| `-C`, `--project-root <DIR>`（别名 `--cd`） | 指定目标仓库目录；默认使用当前工作目录，不会修改调用方进程目录。 |
 
-| 工具 | 输入 | 行为 |
-| --- | --- | --- |
-| `get_changeset` | 可选 `id` | 列出变更集，或返回带 SHA-256 修订值的一条记录。 |
-| `create_changeset` | `name`、`packages`、`summary` | 幂等创建请求的变更集。 |
-| `update_changeset` | `id`、预期 `revision`、`packages`、`summary` | 只有调用者看到的修订仍然匹配时才替换内容。 |
-| `delete_changeset` | `id`、预期 `revision` | 只删除调用者已经读取的精确修订。 |
+全局 `--dry-run`（`smif --dry-run mcp ...`）会完整校验所有写工具输入与 `revision` 并返回 `"status": "planned"`，不会写入磁盘。
 
-每个软件包输入包含 `package`、版本提升级别 `bump`（`patch`、`minor` 或 `major`）和可选 `tag`。响应使用协议结构版本 1，并返回结构化状态或错误。
+## 工具与行为摘要
 
-## 并发与安全
+- **可用工具**：`get_changeset`、`create_changeset`、`update_changeset`、`delete_changeset`。
+- **按次刷新配置**：服务启动时不要求配置就绪，每次工具调用都会重新加载 `.changes/config.toml`；修复配置后无需重启服务即可生效。
+- **乐观并发校验**：`update_changeset` 与 `delete_changeset` 必须提供最近一次读取或创建返回的 SHA-256 `revision`，过期修订会返回 `REVISION_MISMATCH`。
+- **幂等与原子写入**：`create_changeset` 在同名同内容时返回 `"status": "existing"`，内容不同时返回 `CHANGESET_CONFLICT`；写操作串行且原子执行。
+- **输出隔离**：`stdout` 仅输出 MCP JSON-RPC 帧，日志输出到 `stderr`；单次调用内的意外错误会被隔离为 `INTERNAL_ERROR`，服务继续响应后续请求。
 
-修改工具串行执行。更新与删除使用乐观 SHA-256 修订值拒绝过期调用者；工具 panic 会被隔离；无效参数返回结构化错误；下一条请求仍能在同一服务器继续执行。
-
-全局 `--dry-run` 会把修改工具转换成经过校验但不写变更集文件的预览。
-
-仓库发现与变更集工具使用与 CLI 相同的本地 gix 信任策略。仓库访问被拒绝时返回 `GIT_ACCESS_DENIED`，仓库不存在时返回 `PROJECT_NOT_FOUND`，其他 Git 加载失败返回 `PROJECT_GIT_ERROR`，并保留底层诊断。
+客户端接入配置、参数说明与完整错误码见 [MCP 服务集成](/zh/docs/automation/mcp/)。

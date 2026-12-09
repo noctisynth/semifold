@@ -1,0 +1,76 @@
+---
+title: 按依赖发布与失败恢复
+description: 了解按依赖顺序发布、发布前检查、GitHub Release 与附件上传，以及部分失败时的安全重试方式。
+---
+
+`smif publish`（以及 `smif ci` 的发布阶段）直接从当前清单文件、`CHANGELOG.md` 和 `.changes/config.toml` 重新构建发布计划，不依赖已被清理的变更集。
+
+## 发布执行流程
+
+1. **工作区检查**：确认 Git 工作区干净（除非传入 `--allow-dirty`）。
+2. **变更日志门槛**：检查每个软件包目录下是否存在 `CHANGELOG.md`。缺少 `CHANGELOG.md` 的软件包会被整体跳过（`missing-changelog`）。启用 GitHub Release 时，规划阶段会先解析最新一条变更日志，格式有误会在发布前直接报错。
+3. **发布前检查（pre-check）**：在执行任何发布命令之前，对所有需要发布到软件包仓库的包统一运行只读检查：
+   - 目标版本已存在于软件包仓库时，跳过该包的 `prepublish` 与 `publish` 命令（`registry-version-exists`）。
+   - 任一检查失败（网络错误、非 200/404 HTTP 状态或命令非零退出），立即中止整个发布流程，不执行任何发布命令。
+4. **按依赖拓扑顺序执行**：确保被依赖的软件包先于依赖方发布：
+   - 在软件包目录中依次执行 `[resolver.<id>].prepublish` 与 `[resolver.<id>].publish` 命令。
+   - **待该包发布命令成功后**，再展开 `packages.<id>.assets` 声明的路径或通配符，保证命令期间生成的构建产物能被匹配到。
+   - 在 GitHub Actions 环境中，为符合策略的软件包创建 GitHub Release（标签 `<manifest-name>-v<version>`）并上传附件。
+
+一旦某个软件包在命令执行、附件解析或 GitHub Release 创建中失败，流程立即停止，尚未开始的软件包标记为 `not-started`。
+
+## 独立控制软件包仓库发布与 GitHub Release
+
+两个可选包级字段分别控制两类发布行为：
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `publish` | 沿用原生清单标记（`Cargo.toml` 的 `publish = false`、`package.json` 的 `"private": true`；Python/C++ 默认 `true`） | 控制是否执行发布前检查与 `prepublish`/`publish` 命令。设为 `false` 可跳过软件包仓库发布。 |
+| `github-release` | 与最终生效的 `publish` 一致 | 控制在 GitHub Actions 中是否创建 GitHub Release 并上传附件。搭配 `publish = false` 与 `github-release = true` 可将私有二进制仅通过 GitHub Release 分发。 |
+
+GitHub Release 仅在 GitHub Actions 环境中执行（可用 `--github-release=false` 关闭）；本地运行 `smif publish` 不会创建 GitHub Release。
+
+## 发布前检查（Pre-check）
+
+在 `[resolver.<id>].pre-check` 中支持两种检查类型：
+
+- **`type = "http"`**：仅 `200` 视为已发布、`404` 视为未发布，其余状态均视为失败。支持秒级 `retry` 重试数组（对网络错误及 `408`、`425`、`429`、`500`、`502`、`503`、`504` 自动退避重试，并优先遵守响应头 `Retry-After`）以及 `extra-headers`。
+- **`type = "command"`**：在软件包目录运行自定义脚本，通过 `stdin` 传入单行包信息 JSON，从 `stdout` 读取 `{"exists": true}` 或 `{"exists": false}`。
+
+完整字段与 JSON 格式见 [配置参考](/zh/docs/configuration/reference/#pre-check)。
+
+## 发布附件（Assets）
+
+在 `packages.<id>.assets` 中填写相对于仓库根目录的路径或通配符：
+
+```toml title=".changes/config.toml"
+[packages.my-cli]
+path = "crates/my-cli"
+resolver = "rust"
+assets = ["artifacts/my-cli-*"]
+```
+
+- 通配符在当前包的发布命令**成功之后**才展开。
+- 显式声明的文件不存在或通配符未匹配到任何文件时，该包会直接报错，不会静默漏传附件。
+
+## 部分失败的恢复策略
+
+Semifold 不会尝试撤回或回滚已经发布到软件包仓库的版本，而是输出结构化报告，标明每个软件包的状态（`succeeded`、`skipped`、`failed`、`not-started`）：
+
+- **发布中途失败**：修复凭据、构建或网络问题后直接重新运行 `smif publish`（或重跑 CI 任务）。发布前检查会自动跳过已成功的版本，从失败处继续。
+- **软件包仓库已发布，但 GitHub Release 尚未创建**：重跑 CI 任务后，检查会跳过软件包仓库命令（`registry-version-exists`），并继续补建缺失的 GitHub Release 与附件。
+- **GitHub Release 已创建，但附件上传失败**：重跑时检测到 Release 已存在（`already-exists`），**不会**补传或覆盖附件。此时应修复构建或上传问题后发布一个新的补丁版本。
+
+## 发布前预演
+
+```bash
+smif --dry-run publish
+```
+
+预演模式下仍会执行全部只读发布前检查，只运行配置中显式标记 `dry-run = true` 的命令，其余命令、GitHub Release 创建与附件上传均会跳过。
+
+## 下一步
+
+- [GitHub Actions 与工作流输出](/zh/docs/automation/github-actions/)
+- [配置参考](/zh/docs/configuration/reference/)
+- [`smif publish` 命令说明](/zh/docs/commands/publish/)

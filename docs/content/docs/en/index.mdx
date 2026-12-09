@@ -1,49 +1,52 @@
 ---
 title: Documentation
-description: Learn how Semifold versions and publishes packages across every ecosystem in one repository.
+description: Guides, workflow references, and command documentation for managing cross-language monorepo releases with Semifold.
 ---
 
-Semifold is a versioning and release tool for monorepos that span multiple languages and package ecosystems. It connects packages that use different manifests and registries, then manages their changesets, related version updates, changelogs, and dependency-ordered publishing as one repository-wide workflow.
+Semifold (`smif` / `semifold`) manages versions, internal dependencies, changelogs, and publishing across multi-language repositories. It includes built-in support for Rust, Node.js, Python, and C++, and supports repository-local JavaScript plugins for custom package formats.
 
-## Choose what you need
+## Where to start
 
 <Cards>
-  <Card title="Install Semifold" href="/docs/getting-started/installation/">
-    Install the published CLI with the script, Cargo, npm, or PyPI.
+  <Card href="/docs/introduction/" title="What is Semifold?">
+    How Semifold links packages across ecosystems into one release lifecycle.
   </Card>
-  <Card title="Make your first release" href="/docs/getting-started/first-release/">
-    Initialize a repository, create a changeset, review affected packages, and run version and publish.
+  <Card href="/docs/getting-started/installation/" title="Installation">
+    Install Semifold via shell script, PowerShell, npm, or Cargo.
   </Card>
-  <Card title="Understand Semifold" href="/docs/introduction/">
-    See how package manifests, stable package IDs, dependencies, changesets, and release commands fit together.
+  <Card href="/docs/getting-started/first-release/" title="Your first release">
+    Initialize a repository, record a changeset, preview versions, and publish.
   </Card>
-  <Card title="Configure a repository" href="/docs/configuration/overview/">
-    Learn the structure and maintenance workflow of `.changes/config.toml`.
-  </Card>
-  <Card title="Extend an ecosystem" href="/docs/plugins/overview/">
-    Use the published JavaScript plugin runtime and TypeScript SDK for custom package formats.
-  </Card>
-  <Card title="Look up a term" href="/docs/concepts/glossary/">
-    Distinguish packages, PackageId values, ecosystems, changesets, channels, registries, and plans.
+  <Card href="/docs/getting-started/adopt-existing-monorepo/" title="Adopt an existing monorepo">
+    Bring an existing multi-language repository under Semifold management.
   </Card>
 </Cards>
 
-## The repository-wide lifecycle
+## Core topics
 
-<LifecycleDiagram
-  items={[
-    'Packages in different ecosystems',
-    'One dependency-aware workspace',
-    'Changesets describing user-visible changes',
-    'Related version and changelog updates',
-    "Publish with each ecosystem's rules",
-  ]}
-/>
-
-The ecosystem adapter for each package understands its manifest. Semifold owns the relationships across adapters: stable package identity, cross-ecosystem dependency propagation, changeset intent, release channels, changelogs, publish ordering, and recovery reporting.
-
-## A useful reading order
-
-If Semifold is new to you, read [the introduction](/docs/introduction/) before the configuration reference. Then complete [the first-release tutorial](/docs/getting-started/first-release/) with a small repository. Use the [glossary](/docs/concepts/glossary/) whenever an unfamiliar domain term appears.
-
-The [command documentation](/docs/commands/) explains each command in detail. Its [CLI reference](/docs/commands/reference/) is a lookup page, not the primary way to learn the workflow.
+<Cards>
+  <Card href="/docs/workflow/changesets/" title="Release workflow">
+    Changesets, version updates, release pull requests, publishing, and recovery.
+  </Card>
+  <Card href="/docs/workspace/package-discovery/" title="Workspaces & ecosystems">
+    Package discovery, configuration sync, cross-ecosystem dependencies, and language rules.
+  </Card>
+  <Card href="/docs/versioning/release-channels/" title="Versioning & changelogs">
+    Stable and named release channels, one-time bumps, and custom changelog templates.
+  </Card>
+  <Card href="/docs/automation/github-actions/" title="Automation (CI & MCP)">
+    GitHub Actions release PRs, workflow outputs, and MCP server integration.
+  </Card>
+  <Card href="/docs/plugins/overview/" title="Ecosystem plugins">
+    Add custom package formats with sandboxed JavaScript plugins and the TypeScript SDK.
+  </Card>
+  <Card href="/docs/configuration/reference/" title="Configuration reference">
+    Complete schema for `.changes/config.toml`, pre-checks, hooks, and templates.
+  </Card>
+  <Card href="/docs/commands/" title="Command line">
+    Behavior, options, and exit semantics for every `smif` command.
+  </Card>
+  <Card href="/docs/agents/" title="Using Semifold with agents">
+    Offline CLI skill discovery, Markdown endpoints, and MCP tools for AI assistants.
+  </Card>
+</Cards>

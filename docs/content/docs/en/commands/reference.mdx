@@ -1,67 +1,119 @@
 ---
-title: Command index and global options
-description: Find each current Semifold command, its behavior page, and shared execution options.
+title: CLI reference
+description: Complete index of Semifold commands, global flags, subcommand options, defaults, and environment variables.
 ---
 
-```text
-smif [OPTIONS] <COMMAND>
-```
-
-`semifold` is an equivalent executable name. This page is a command index; each linked command page explains behavior, the default interactive path, and failure semantics. Run `smif <command> --help` for parameter types, defaults, repeatability, and conflicts in the installed binary.
-
-## Commands
-
-| Command | Syntax | Detailed behavior |
-| --- | --- | --- |
-| `init` | `smif init [OPTIONS]` | [Initialization](/docs/commands/init/) |
-| `commit` (`add`) | `smif commit [OPTIONS]` | [Changeset creation](/docs/commands/commit/) |
-| `config sync` | `smif config sync [OPTIONS]` | [Configuration maintenance](/docs/commands/config/) |
-| `config migrate` | `smif config migrate [OPTIONS]` | [Configuration maintenance](/docs/commands/config/) |
-| `config channel set` | `smif config channel set [OPTIONS] <CHANNEL>` | [Configuration maintenance](/docs/commands/config/) |
-| `config channel clear` | `smif config channel clear [OPTIONS]` | [Configuration maintenance](/docs/commands/config/) |
-| `status` | `smif status [OPTIONS]` | [Release inspection](/docs/commands/status/) |
-| `version` | `smif version [OPTIONS]` | [Version application](/docs/commands/version/) |
-| `publish` | `smif publish [OPTIONS]` | [Publish execution](/docs/commands/publish/) |
-| `ci` | `smif ci [OPTIONS]` | [GitHub Actions orchestration](/docs/commands/ci/) |
-| `mcp` | `smif mcp [OPTIONS]` | [MCP server](/docs/commands/mcp/) |
-| `skill list` | `smif skill [OPTIONS] list` | [Agent task instructions](/docs/commands/skill/) |
-| `skill get` | `smif skill [OPTIONS] get <TASK>` | [Agent task instructions](/docs/commands/skill/) |
-| `skill export` | `smif skill [OPTIONS] export --output <DIR>` | [Agent task instructions](/docs/commands/skill/) |
+Both `smif` and `semifold` run the same CLI. Run `smif <command> --help` for the exact help output of your installed binary.
 
 ## Global options
 
-| Option | Meaning |
+Place global options before or after a subcommand:
+
+| Option | Description |
 | --- | --- |
-| `--dry-run` | Enables preview mode across every command. Semifold-managed files, registry and Forge resources, and pull-request comments are not changed; explicitly dry-run-enabled configured commands can still execute. |
-| `--debug` | Enables additional diagnostics without making sensitive configuration a public output contract. |
-| `-h`, `--help` | Prints help for the current command level. |
-| `-V`, `--version` | Prints the executable version. |
+| `--dry-run` | Run planning, validation, template rendering, and read-only checks without writing Semifold-managed files, modifying registries, creating GitHub Releases, or posting PR comments. Commands explicitly marked `dry-run = true` in `.changes/config.toml` still run. |
+| `--debug` | Enable verbose diagnostic logging on `stderr`. Sensitive values (tokens, request headers, environment variables, full configs) are never printed. |
+| `-h`, `--help` | Print help information. |
+| `-V`, `--version` | Print the installed Semifold version. |
 
-## Command-specific option index
+## CLI conventions
 
-### `init`
+- **No `--non-interactive` flag**: Interactive prompts only appear when a required flag is omitted on a TTY. Passing all required options runs cleanly with stdin closed; omitting a required option on non-TTY stdin fails immediately with the missing flag name.
+- **Streams & terminal behavior**: Primary output, tables, and JSON (`skill`) go to `stdout`; spinners, warnings, errors, and debug logs go to `stderr`. Non-TTY environments automatically use plain output without cursor control sequences. Respects `NO_COLOR` and `TERM=dumb`.
 
-`--target`, repeatable `--resolvers`, `--no-resolvers`, `--force`, `--base-branch`, `--release-branch`, `--default-tags`, `--no-default-tags`, `--github-actions`, `--no-github-actions`, and `--allow-non-root`.
+## Subcommands & flags
 
-### `commit`
+### `smif init`
 
-`--name`, `--level`, repeatable `--summary`, repeatable `--package PACKAGE[=LEVEL]`, `--tag`, and `--no-tag`.
+Initialize `.changes/config.toml` and optional GitHub Actions workflows.
 
-### `config`
+| Option | Default | Notes |
+| --- | --- | --- |
+| `-t`, `--target <DIR>` | `.changes` | `.changes` or `.changesets` |
+| `-r`, `--resolvers <ECOSYSTEM>` | Prompt | `rust`, `nodejs`, `python`, `cpp` (repeatable); conflicts with `--no-resolvers` |
+| `--no-resolvers` | `false` | Initialize with no built-in resolvers |
+| `-f`, `--force` | `false` | Overwrite existing configuration |
+| `--base-branch <BRANCH>` | Prompt (`main`) | Base integration branch |
+| `--release-branch <BRANCH>` | Prompt (`release`) | Must differ from `--base-branch` |
+| `--default-tags` / `--no-default-tags` | Prompt | Include or omit default `[tags]`; mutually exclusive |
+| `--github-actions` / `--no-github-actions` | Prompt | Generate or skip `.github/workflows/`; mutually exclusive |
+| `--allow-non-root` | `false` | Allow running from a subdirectory without confirmation |
 
-- `sync`: `--check`, `--prune`, repeatable `--resolver`;
-- `migrate`: `--check`;
-- `channel set`: positional `CHANNEL`, `--bump`, repeatable `--package` or `--all`, `--check`;
-- `channel clear`: repeatable `--package` or `--all`, `--check`.
+### `smif commit` (alias `smif add`)
 
-### Release commands
+Create a new Markdown changeset file.
 
-- `status`: `--comment`;
-- `version`: `--allow-dirty`;
-- `publish`: `--github-release`, `--allow-dirty`;
-- `ci`: no command-specific options;
-- `mcp`: `-C`, `--project-root` (alias `--cd`).
+| Option | Default | Notes |
+| --- | --- | --- |
+| `-n`, `--name <NAME>` | Prompt | Changeset filename stem (`<name>.md`) |
+| `-p`, `--package <PACKAGE[=LEVEL]>` | Prompt | Package ID with optional `=patch\|minor\|major` (repeatable); auto-selected if only 1 package exists |
+| `-l`, `--level <LEVEL>` | Prompt | Default bump (`patch`, `minor`, `major`) for `--package` entries without `=LEVEL` |
+| `--tag <TAG>` | Prompt | Changelog tag from `[tags]`; conflicts with `--no-tag` |
+| `--no-tag` | `false` | Explicitly omit changelog tag |
+| `-m`, `--summary <TEXT>` | Prompt | Summary paragraph (repeatable; joined by blank lines) |
 
-### `skill`
+### `smif config`
 
-`--language en|zh` applies throughout the `skill` subcommand tree. `get` takes positional `TASK`; `export` requires `--output <DIR>`. The global `--dry-run` prevents export writes. All successful subcommands return JSON; `list` and `get` work without a repository or project configuration.
+Maintain `.changes/config.toml` in place.
+
+- **`smif config sync`**: `--check` (conflicts with `--prune`), `--prune`, `--resolver <ID>` (repeatable)
+- **`smif config migrate`**: `--check`
+- **`smif config channel set <CHANNEL>`**: `--package <ID>` (repeatable) or `--all` (mutually exclusive), `--bump <preserve|patch|minor|major>`, `--check`
+- **`smif config channel clear`**: `--package <ID>` (repeatable) or `--all` (mutually exclusive), `--check`
+
+### `smif status`
+
+Preview the release plan from pending changesets.
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `-c`, `--comment` | `true` | Post/update PR comment in GitHub Actions; ignored outside CI |
+
+### `smif version`
+
+Apply manifest and changelog edits, run `post-version` hooks, and remove applied changesets.
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `--allow-dirty` | `false` | Allow uncommitted changes in the Git working tree |
+
+### `smif publish`
+
+Run registry pre-checks, publish packages in dependency order, and create GitHub Releases in CI.
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `-r`, `--github-release` | `true` | Create GitHub Releases and upload `assets` in GitHub Actions; disabled outside CI |
+| `-d`, `--allow-dirty` | `false` | Allow uncommitted changes in the Git working tree |
+
+### `smif ci`
+
+Run automated release PR management or publishing on `branches.base` in GitHub Actions. Takes global options only.
+
+### `smif mcp`
+
+Start the stdio MCP server for changeset CRUD tools.
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `-C`, `--project-root <DIR>` (alias `--cd`) | Current directory | Target repository directory |
+
+### `smif skill`
+
+Runs offline before repository discovery (works without Git or config).
+
+- Global `skill` option: `--language <en|zh>`
+- Subcommands: `list`, `get <TASK>`, `export --output <DIR>`
+
+## Environment variables
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `NO_COLOR`, `TERM` | All commands | Disable ANSI color output (`TERM=dumb` also disables fancy formatting) |
+| `GITHUB_ACTIONS` | `status`, `version`, `publish`, `ci` | Enables GitHub Actions PR comments, GitHub Releases, and workflow outputs when set to `true` |
+| `GITHUB_TOKEN` | `status`, `version`, `publish`, `ci` | Authenticates GitHub API requests and CI branch pushes |
+| `GITHUB_REPOSITORY` | `status`, `version`, `publish`, `ci` | `owner/repo` identifier |
+| `GITHUB_REF_NAME` / `GITHUB_REF` | `ci` | Current branch name checked against `branches.base` |
+| `GITHUB_EVENT_PATH` | `status` | Pull request event payload path in GitHub Actions |
+| `GITHUB_OUTPUT` | `version`, `publish`, `ci` | Output file receiving `semifold-version` / `semifold-publish` JSON |
+| `GITHUB_SERVER_URL` | `status`, `version`, `publish`, `ci` | Optional GitHub host URL (defaults to `https://github.com`) |

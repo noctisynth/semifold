@@ -1,0 +1,65 @@
+---
+title: MCP server
+description: Expose structured Semifold changeset CRUD tools to AI editors and chat clients over stdio.
+---
+
+`smif mcp` runs a Model Context Protocol (MCP) server over stdio so AI editors and assistants can inspect, create, update, and delete changesets with structured JSON inputs, optimistic concurrency checks, and dry-run support.
+
+## Client configuration
+
+Register `smif mcp` in your MCP-compatible editor or agent client:
+
+```json
+{
+  "mcpServers": {
+    "semifold": {
+      "command": "smif",
+      "args": ["mcp", "--project-root", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+- Pass `--project-root <dir>` (short `-C`, alias `--cd`) to target a specific repository without changing the client's working directory.
+- Pass global `--dry-run` before `mcp` (`smif --dry-run mcp ...`) to validate every write call and return `"status": "planned"` without creating, updating, or deleting any files.
+- `stdout` carries MCP JSON-RPC frames exclusively; diagnostics and logs are written to `stderr`.
+
+## Project reloading & resilience
+
+The server starts its stdio transport immediately and reloads the repository configuration on **every tool call**. If the repository is uninitialized, on a broken branch, or temporarily has an invalid `.changes/config.toml`, individual tool calls return a structured error rather than crashing the server. Once you fix the configuration, the next call succeeds without restarting the server.
+
+## Available tools
+
+| Tool | Purpose | Key inputs |
+| --- | --- | --- |
+| `get_changeset` | Read one changeset or list all pending changesets sorted by ID | Optional `id` |
+| `create_changeset` | Create a new changeset file | `name`, `summary`, `packages` (`[{ package, bump, tag? }]`) |
+| `update_changeset` | Replace an existing changeset's packages and summary | `id`, `revision`, `summary`, `packages` |
+| `delete_changeset` | Delete an existing changeset file | `id`, `revision` |
+
+### Concurrency & idempotency rules
+
+- **Optimistic `revision` checks**: Every response includes a SHA-256 `revision` string for the changeset file. `update_changeset` and `delete_changeset` require the latest `revision` returned by `get_changeset` or `create_changeset`. If the file changed on disk since it was read, the call fails with `REVISION_MISMATCH`.
+- **Idempotent creation**: Calling `create_changeset` with an existing name and identical normalized content returns `"status": "existing"`. Calling it with different content returns `CHANGESET_CONFLICT` without overwriting the file.
+- **No implicit defaults or rename**: `create_changeset` never guesses a default changelog tag—omit `tag` if untagged. `update_changeset` always replaces the full changeset content; to rename a changeset, call `delete_changeset` and then `create_changeset`.
+- **Serialized writes**: Concurrent mutations within a server instance execute sequentially using atomic writes so failed operations never leave stray temporary `.md` files in `.changes/`.
+
+## Structured errors
+
+Tool failures return `isError: true` with a structured JSON payload (`code`, localized `message`, and relevant `details`) instead of terminating the connection. Common error codes include:
+
+| Code | Meaning |
+| --- | --- |
+| `CHANGESET_CONFLICT` | A changeset with the same name already exists with different content |
+| `CHANGESET_NOT_FOUND` | The requested changeset ID does not exist |
+| `REVISION_MISMATCH` | The provided `revision` does not match the current file on disk |
+| `GIT_UNTRUSTED_REPOSITORY` | Repository rejected by Git `safe.directory` ownership checks |
+| `GIT_REPOSITORY_NOT_FOUND` | Target directory is not inside a Git repository |
+| `GIT_REPOSITORY_ERROR` | Local Git metadata could not be opened or read |
+| `INTERNAL_ERROR` | Unexpected failure isolated to the single tool call; the server stays alive |
+
+## Next steps
+
+- [Using Semifold with agents](/docs/agents/)
+- [Changesets](/docs/workflow/changesets/)
+- [`smif mcp` command reference](/docs/commands/mcp/)

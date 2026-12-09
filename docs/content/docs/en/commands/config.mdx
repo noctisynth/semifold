@@ -1,50 +1,68 @@
 ---
-title: Configuration
-description: Synchronize discovered packages, migrate legacy fields, and manage named release channels without rewriting unrelated policy.
+title: Manage configuration (config)
+description: Synchronize packages, migrate older TOML settings, and switch release channels with smif config.
 ---
 
-`smif config` groups maintenance operations for `.changes/config.toml`.
+`smif config` provides three subcommands that update `.changes/config.toml` atomically while preserving comments, formatting, and unrelated settings.
 
-```text
+## `smif config sync`
+
+Scans enabled ecosystems and reconciles `[packages]` with the workspace on disk:
+
+```bash
 smif config sync
-smif config migrate
-smif config channel set|clear
-```
-
-## Synchronize the workspace
-
-Start with a read-only check:
-
-```bash
 smif config sync --check
+smif config sync --prune
+smif config sync --resolver rust --resolver nodejs
 ```
 
-`sync` runs package discovery and compares it with `[packages]`. It reports additions, missing packages, renames, moves, and conflicts while preserving comments and intentional fields. Remove `--check` to apply an unambiguous plan.
+| Option | Description |
+| --- | --- |
+| `--check` | Report drift and exit non-zero without writing files. Conflicts with `--prune`. |
+| `--prune` | Remove missing packages from `[packages]`. Rejected if `--check` is set, if `--resolver` excludes any enabled ecosystem, or if discovery reports an error or conflict. |
+| `--resolver <ID>` | Limit sync to specific enabled ecosystem IDs (repeatable). Unknown or disabled IDs return an error. |
 
-Use `--resolver rust --resolver nodejs` to limit discovery. `--prune` removes configured packages missing from a complete successful scan; it is intentionally unavailable when a partial scan or conflict makes deletion unsafe.
+- Renaming a package that is still referenced by pending changesets prints a warning without modifying those changeset files.
+- See [Configuration sync](/docs/workspace/config-sync/) for full matching and conflict rules.
 
-## Migrate from v0.2.x
+## `smif config migrate`
+
+Upgrades older TOML configurations in place—even when legacy fields fail normal validation:
 
 ```bash
-smif config migrate --check
 smif config migrate
+smif config migrate --check
 ```
 
-Semifold reads and migrates v0.2.x configuration before strict project loading. It can replace legacy `version-mode`, normalize known snake_case keys, and add the required typed `pre-check` discriminator while preserving unrelated TOML and comments. `--check` returns a non-zero status when a migration is needed and never writes the file.
+- Converts `version-mode = "semantic"` (removed) and `version-mode = { pre-release = { tag = "X" } }` (`channel = "X"`).
+- Renames legacy `snake_case` keys (`version_mode`, `channel_bump`, `depends_on`, `pre_check`, `post_version`, `extra_headers`, `extra_env`, `dry_run`) to `kebab-case`.
+- Adds `type = "http"` to legacy URL-only `[resolver.*.pre-check]` tables.
+- Reports a conflict without writing if both old and new fields exist in the same table.
+- Rejects JSON configuration (`config.json`).
 
-When another command cannot load TOML configuration under the current contract, it displays the underlying parse or validation error in full before suggesting `smif config migrate`. If migration also fails, the problem is outside the supported legacy-field conversions and must be corrected from that error. This command does not migrate JSON configuration or repair file permissions.
+## `smif config channel`
 
-## Set or clear a release channel
+Switches packages between the default `stable` channel and named pre-release channels:
 
 ```bash
-smif config channel set beta --package web --bump minor
-smif config channel clear --package web
+smif config channel set rc --package core
+smif config channel set rc --all --bump preserve
+smif config channel clear --package core
+smif config channel set rc --all --check
 ```
 
-`set` accepts a named channel and either repeatable `--package` values or `--all`. The optional one-time `--bump preserve|patch|minor|major` controls the stable baseline used when entering the channel; a successful `version` consumes it. `clear` restores the default stable channel. Both operations support `--check`.
+| Subcommand / option | Description |
+| --- | --- |
+| `set <CHANNEL>` | Set a non-empty named channel (`stable` is rejected; use `clear` to return to stable). |
+| `clear` | Remove `channel` and any unconsumed `channel-bump` to return to `stable`. |
+| `--package <ID>` | Target Package ID (repeatable). Required unless `--all` is given; conflicts with `--all`. |
+| `--all` | Apply to every configured package. Conflicts with `--package`. |
+| `--bump <preserve\|patch\|minor\|major>` | (`set` only) Record a one-time `channel-bump` on packages whose channel changes. |
+| `--check` | Assert that target packages already match the requested channel; exit non-zero on mismatch without writing. |
 
-For Node.js packages, Semifold warns when the configured `npm publish` command lacks the matching `--tag`; it reports the policy mismatch without rewriting the command.
+When `channel set` updates a Node.js package whose `[resolver.nodejs.publish]` runs `npm publish` without `--tag`, Semifold warns so you remember to configure a matching npm dist-tag.
 
-## `--check` versus `--dry-run`
+## `--check` vs `--dry-run`
 
-`--check` answers whether persisted configuration already matches the requested state and is designed for CI drift detection. `--dry-run` previews an operation. Neither writes configuration, but their success criteria are different.
+- `--check` exits **non-zero** if any change would be needed (ideal for CI gates) and does not write files.
+- Global `--dry-run` prints the planned changes, does not write files, and exits **zero** even when changes exist.

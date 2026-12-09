@@ -1,0 +1,112 @@
+---
+title: 变更日志
+description: 了解默认变更日志格式、依赖更新区段、两阶段自定义模板与自动 release marker 机制。
+---
+
+运行 `smif version` 时，Semifold 会为每个本次发布的软件包生成一段发布日志，插入 `<package.path>/CHANGELOG.md` 的 `# Changelog` 标题下方，并完整保留历史记录。若文件尚不存在，会自动创建带 `# Changelog` 标题的新文件。
+
+## 默认格式
+
+默认生成的发布区块包含：
+
+- `## <version>` 版本标题
+- 按 `[tags]` 映射的 `### <Section>` 分组标题（未指定标签的条目归入 `### Changes`）
+- 每条变更集渲染为独立 Markdown 列表项，首段末尾附带可选的提交与 Pull Request 链接
+- 多段摘要的续段以空行分隔并缩进 4 个空格，保留在同一列表项内（同一段内的手动折行合并为空格）
+- 因依赖传播被拉入本次发布的软件包，会额外生成独立的 `### Dependencies` 区段：
+
+```markdown
+## 0.2.0
+
+### New Features
+
+- 新增流式响应接口。([#42](https://github.com/org/repo/pull/42) by @alice)
+
+    现有缓冲接口保持完全兼容。
+
+### Dependencies
+
+- Update core to 0.2.0.
+```
+
+如果查询 GitHub Pull Request 元数据失败（例如网络波动或触发限流），`smif version` 会输出警告并降级为不带 PR 链接的日志，不会中断版本更新。预演模式（`smif --dry-run version`）默认跳过远程 PR 元数据查询。
+
+## 自定义模板（`[changelog]`）
+
+你可以在 `.changes/config.toml` 中通过两组严格的 MiniJinja 字符串模板自定义整个工作区的变更日志格式（`smif init` 会直接写入内置默认模板，方便修改）：
+
+```toml title=".changes/config.toml"
+[changelog]
+changeset-template = """
+- {{ changeset.summary_paragraphs[0] | join(" ") }}{% if changeset.pull_request %} ([#{{ changeset.pull_request.number }}]({{ changeset.pull_request.web_url }})){% elif changeset.commit %} (`{{ changeset.commit.short_sha }}`){% endif %}
+"""
+
+template = """
+## {{ package.next_version }}
+{% for section in sections %}
+
+### {{ section.name }}
+
+{% for entry in section.entries %}
+{{ entry.content }}
+{% endfor %}
+{% endfor %}
+{% if dependency_updates %}
+
+### Dependencies
+
+{% for dep in dependency_updates %}
+- Update {{ dep.package }} to {{ dep.next_version }}.
+{% endfor %}
+{% endif %}
+"""
+```
+
+渲染分为两个阶段：
+
+1. **`changeset-template`**：逐条渲染单条变更集。
+2. **`template`**：渲染整个软件包的发布区块，通过 `sections[*].entries[*].content` 引用第一阶段结果（也可以直接遍历原始 `changesets` 绕过单条模板）。
+
+两个模板均开启严格未定义变量检查，并在修改任何文件前完成编译与验证（包括 `smif --dry-run version`）。引用未定义变量或渲染结果为空都会在写盘前报错。
+
+### 可用模板变量
+
+**`changeset-template` 与 `template` 共有变量：**
+
+- `release.plan.packages`、`release.plan.changesets`、`release.plan.common_version`、`release.plan.fingerprint`
+- 可选的 `release.repository`（`host`、`owner`、`name`、`web_url`、`commit`）与 `release.ci`（`provider`、`run_id`、`run_url`、`ref_name`）
+- `package.id`、`package.name`、`package.ecosystem`、`package.current_version`、`package.next_version`、`package.version`（`next_version` 的别名）、`package.tag`、`package.path`、`package.private`
+
+**`changeset-template` 额外变量：**
+
+- `section`：经 `[tags]` 解析后的栏目名称（缺省为 `"Changes"`）
+- `changeset.id`、`changeset.summary`、`changeset.summary_paragraphs`（二维数组：段落 → 行）
+- `changeset.commit`（`sha`、`short_sha`、`author`、`web_url`——绝不暴露提交者邮箱）
+- `changeset.pull_request`（`number`、`title`、`web_url`、`author`）
+
+**`template` 额外变量：**
+
+- `sections`：按稳定顺序排列的 `{ name, entries }`，每条 entry 包含 `{ changeset, section, content }`
+- `changesets`：原始 `{ changeset, section }` 列表
+- `dependency_updates`：`{ package, next_version }` 列表
+
+## 自动 Release Marker
+
+只要配置了任一自定义 `[changelog]` 模板，或目标 `CHANGELOG.md` 中已经包含标记，Semifold 都会自动在每次新插入的发布区块外层包裹隐藏 HTML 注释：
+
+```markdown
+<!-- semifold:release version=1.2.0 -->
+（模板渲染出的发布日志）
+<!-- semifold:release:end -->
+```
+
+发布阶段读取 GitHub Release 正文时会优先解析这组标记，因此你可以自由定制标题格式而不破坏发布解析（不含标记的旧日志仍按首个 `## ` 标题兼容读取）。
+
+<Callout type="warn">
+  **请勿在自定义模板中手写 `<!-- semifold:release ... -->` 或 `<!-- semifold:release:end -->`。** 这些标记由 Semifold 自动添加与校验，模板输出中包含保留标记会直接报错。
+</Callout>
+
+## 下一步
+
+- [配置参考](/zh/docs/configuration/reference/#changelog)
+- [按依赖发布与失败恢复](/zh/docs/workflow/publish/)

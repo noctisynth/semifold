@@ -73,45 +73,45 @@ const copy: Record<Locale, HomeCopy> = {
   },
   zh: {
     eyebrow: '跨语言单仓库的版本与发布工具',
-    title: '一个仓库，多种软件生态，一套版本与发布流程。',
-    lead: 'Semifold 把仓库中的软件包发现、变更记录、版本联动、变更日志和按依赖发布连接起来，让不同语言的软件包作为一个整体演进。',
+    title: '一个仓库，多种软件生态，一套发布流程。',
+    lead: 'Semifold 将软件包发现、变更集、版本联动、变更日志和按依赖发布串成同一条流程，让不同语言的软件包作为一个整体演进。',
     primary: '开始使用',
-    secondary: 'Semifold 是什么？',
-    valueTitle: '把整座仓库当作一个产品系统',
+    secondary: '了解 Semifold',
+    valueTitle: '把整个仓库当作一套产品系统',
     valueLead:
-      '每种软件生态保留自己的清单格式和发布规则，Semifold 负责处理它们之间的关系。',
+      '每种生态保留各自的清单格式和发布工具，Semifold 统一管理它们之间的版本与依赖关系。',
     values: [
       {
         number: '01',
-        title: '发现整座仓库的软件包',
+        title: '发现整个仓库的软件包',
         description:
-          '把 Cargo、npm、Python、C++ 和插件定义的软件包组织成一张包含依赖关系的工作区图。',
+          '自动识别 Cargo、npm、Python、C++ 以及自定义插件定义的软件包，建立统一的依赖关系。',
       },
       {
         number: '02',
         title: '让相关软件包一起演进',
         description:
-          '只记录一次变更，Semifold 会一致地更新受影响的版本、内部依赖约束和变更日志。',
+          '只记录一次变更，统一更新受影响的版本号、内部依赖约束和变更日志。',
       },
       {
         number: '03',
-        title: '按照依赖关系发布',
+        title: '按依赖顺序发布',
         description:
-          '为每种生态使用正确的命令和软件包仓库检查，同时保留一条可以恢复的发布流程。',
+          '为每种生态执行对应的软件包仓库检查与发布命令，中途失败也能基于现状安全重试。',
       },
     ],
-    ecosystemTitle: '常见生态直接使用，其他生态通过插件接入。',
+    ecosystemTitle: '主流生态开箱即用，私有格式用插件接入。',
     ecosystemLead:
-      '常见软件包格式由内置适配器维护；仓库内 JavaScript 插件则能在受限权限下接入自己的清单格式。',
+      '内置支持四种常见语言生态；自定义清单格式可通过仓库内 JavaScript 插件接入，并在受限权限下运行。',
     pluginTitle: '自定义生态插件',
     pluginDescription:
-      '使用带类型的 SDK 定义软件包发现、信息读取和版本修改，并由能力受限的运行时执行。',
+      '使用带类型的 TypeScript SDK 编写软件包发现、读取和版本修改逻辑，在能力受限的沙箱中执行。',
     pluginStatus: '从 v0.3.0 开始',
     pluginLink: '了解插件系统',
     closing:
-      '从你已经拥有的仓库开始，让 Semifold 帮你把版本与发布规则变成清楚、可执行的流程。',
+      '从现有的仓库开始，把跨语言的版本与发布规则变成清晰、可审查的流程。',
     closingLink: '完成第一次发布',
-    repositoryLabel: '你的跨语言仓库',
+    repositoryLabel: '跨语言仓库示例',
     lifecycle: ['联动版本', '生成变更日志', '按依赖发布'],
   },
 };

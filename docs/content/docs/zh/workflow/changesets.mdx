@@ -1,0 +1,78 @@
+---
+title: 变更集
+description: 在 .changes/ 目录中通过 Markdown 变更集文件随代码记录发布意图与变更说明。
+---
+
+变更集（changeset）是保存在 `.changes/`（或 `.changesets/`）目录下的 Markdown 文件，用来声明本次改动影响了哪些软件包、版本号如何递增，以及写入 `CHANGELOG.md` 的摘要内容。
+
+## 创建变更集
+
+在本地交互创建：
+
+```bash
+smif commit
+```
+
+（也可使用简写 `smif add`。）
+
+在脚本或自动化环境中传入完整参数：
+
+```bash
+smif commit \
+  --name add-streaming-api \
+  --package core=minor \
+  --package cli=patch \
+  --tag feat \
+  -m "新增流式响应接口。" \
+  -m "现有缓冲接口保持完全兼容。"
+```
+
+多次传入 `-m` / `--summary` 时，每个参数会按顺序以空行连接为独立段落。
+
+## 文件格式
+
+变更集由两组 `---` 包围的 YAML 元数据与下方的 Markdown 摘要组成：
+
+```markdown title=".changes/add-streaming-api.md"
+---
+core: "minor:feat"
+cli: "patch:feat"
+---
+
+新增流式响应接口。
+
+现有缓冲接口保持完全兼容。
+```
+
+元数据中的每一行都将 `.changes/config.toml` 中已配置的**软件包 ID** 映射到 `"<bump>"` 或 `"<bump>:<tag>"`：
+
+| 字段 | 允许值 | 说明 |
+| --- | --- | --- |
+| 软件包 ID | `[packages]` 中的任意键名 | 引用未配置的包名会导致校验失败 |
+| 版本提升级别 | `patch`、`minor`、`major` | 多个变更集指向同一软件包时取最高级别 |
+| 标签（可选） | `[tags]` 中定义的任意键名 | 仅决定变更日志栏目；省略时归入 `Changes` |
+
+<Callout type="info">
+  变更日志标签只影响 `CHANGELOG.md` 的分组标题，不会改变版本号或发布通道。切换 `stable` 与命名预发布通道请使用 [`smif config channel`](/zh/docs/versioning/release-channels/)。
+</Callout>
+
+## 校验规则
+
+执行 `status`、`version`、`ci` 或 `config sync` 读取 `.changes/` 时，Semifold 会校验每个变更集文件：
+
+- 元数据中至少包含一个已配置的软件包。
+- 正文摘要不能为空。
+- 摘要正文中不能出现独占一行的 `---` 分隔符（兼容省略开头 `---`、仅以单行 `---` 结束元数据的旧格式）。
+- `smif commit` 遇到同名文件时会直接报错，不会覆盖已有变更集。
+
+## 编写建议
+
+- **一项改动对应一个文件**：每个 Pull Request 单独建一个变更集文件，避免多人并行开发时产生合并冲突。
+- **按直接影响填写**：同一项面向用户的改动涉及多个软件包时，可以在同一文件中全部列出；会通过 [依赖传播](/zh/docs/workspace/dependencies/) 或 Rust 共享工作区版本自动升级的包无需重复填写。
+- **多段摘要**：段落之间用空行分隔；默认变更日志模板会自动把同一段内的手动折行合并为空格，并将续段缩进在同一列表项内。
+
+## 下一步
+
+- [版本更新与发布 Pull Request](/zh/docs/workflow/version-and-release-pr/)
+- [按依赖发布与失败恢复](/zh/docs/workflow/publish/)
+- [`smif commit` 命令说明](/zh/docs/commands/commit/)

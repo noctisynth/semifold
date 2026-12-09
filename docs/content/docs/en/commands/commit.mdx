@@ -1,48 +1,56 @@
 ---
-title: Changesets
-description: Create one changeset interactively or supply the same release intent through explicit arguments.
+title: Create changeset (commit)
+description: Create a Markdown changeset file interactively or with explicit flags using smif commit (alias smif add).
 ---
 
-`smif commit` records release intent before versions change. The visible alias `smif add` behaves the same way.
+`smif commit` (alias `smif add`) creates a validated Markdown changeset file in `.changes/` (or `.changesets/`).
 
 ```bash
 smif commit
 ```
 
-## What the command asks
+## Options
 
-The interactive flow selects one or more configured `PackageId` values, assigns `patch`, `minor`, or `major` to each, selects an optional configured changelog tag, chooses a file name, and collects a user-facing summary.
+| Option | Description |
+| --- | --- |
+| `-n`, `--name <NAME>` | Changeset identifier used as the filename (`<name>.md`). |
+| `-p`, `--package <PACKAGE[=LEVEL]>` | Target Package ID, optionally with its own bump level (`patch`, `minor`, `major`); repeatable. Auto-selected when only one package is configured. |
+| `-l`, `--level <LEVEL>` | Default bump level (`patch`, `minor`, `major`) for `--package` entries that omit `=LEVEL`. |
+| `--tag <TAG>` | Changelog tag key from `[tags]`, applied to all selected packages. Conflicts with `--no-tag`. |
+| `--no-tag` | Omit changelog tag explicitly. Required when `[tags]` is non-empty and `--tag` is not passed in non-interactive mode; unnecessary when `[tags]` is empty. |
+| `-m`, `--summary <TEXT>` | Summary paragraph; repeatable. Multiple `-m` values are joined with a blank line (`\n\n`) into separate paragraphs. |
 
-For the name `add-api`, Semifold creates `.changes/add-api.md`:
-
-```md title=".changes/add-api.md"
----
-core: "minor:feat"
-web: "patch:fix"
----
-
-Expose the new API through the web binding.
-```
-
-The bump controls version intent. The tag chooses a changelog section and does not choose a release channel.
-
-## Explicit form for automation
+## Non-interactive example
 
 ```bash
-smif commit --name add-api \
+smif commit \
+  --name add-api \
   --package core=minor \
   --package web=patch \
   --tag feat \
-  --summary "Expose the new API through the web binding."
+  -m "Add the streaming API." \
+  -m "Existing endpoints remain compatible."
 ```
 
-`--package` and `--summary` are repeatable. A package without an inline level uses `--level`. Non-interactive callers must choose either `--tag <tag>` or `--no-tag` so Semifold never guesses a missing answer.
+This writes `.changes/add-api.md`:
 
-## Validation and side effects
+```markdown title=".changes/add-api.md"
+---
+core: "minor:feat"
+web: "patch:feat"
+---
 
-- package IDs and tags must exist in `.changes/config.toml`;
-- the name must map to a safe changeset file and cannot silently overwrite different content;
-- the package set and summary cannot be empty;
-- `--dry-run` validates and renders the proposed changeset without creating it.
+Add the streaming API.
 
-Commit the changeset with the code change. Run [`smif status`](/docs/commands/status/) before merging when you need to inspect dependency propagation.
+Existing endpoints remain compatible.
+```
+
+If different packages in the same changeset need different changelog tags, edit the generated Markdown file directly (or create separate changesets).
+
+## Validation & dry-run
+
+- `smif commit` validates that every package ID exists in `[packages]`, that `--tag` exists in `[tags]`, and that the summary is non-empty.
+- If a file with the same name already exists, `smif commit` returns an error rather than overwriting it.
+- `smif --dry-run commit ...` validates all inputs and renders the candidate changeset without creating a file.
+
+See [Changesets](/docs/workflow/changesets/) for format details and best practices.

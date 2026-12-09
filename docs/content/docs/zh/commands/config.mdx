@@ -1,50 +1,67 @@
 ---
-title: 配置文件
-description: 同步发现的软件包、迁移旧字段，并在不重写无关策略的情况下维护命名发布通道。
+title: 管理配置（config）
+description: 使用 smif config 同步工作区包、迁移旧版 TOML 字段与切换发布通道。
 ---
 
-`smif config` 集中维护 `.changes/config.toml`：
+`smif config` 提供三个子命令，均以保格式原子写回方式更新 `.changes/config.toml`，保留注释、排版与其他手工配置。
 
-```text
+## `smif config sync`
+
+扫描已启用生态并将 `[packages]` 与磁盘工作区同步：
+
+```bash
 smif config sync
-smif config migrate
-smif config channel set|clear
-```
-
-## 同步工作区
-
-先执行只读检查：
-
-```bash
 smif config sync --check
+smif config sync --prune
+smif config sync --resolver rust --resolver nodejs
 ```
 
-`sync` 运行软件包发现，再与 `[packages]` 比较。它报告新增、缺失、重命名、移动和冲突，同时保留注释和有意配置的字段。计划没有歧义时，去掉 `--check` 即可应用。
+| 选项 | 说明 |
+| --- | --- |
+| `--check` | 检测到配置漂移时返回非零退出码且不写入文件；与 `--prune` 互斥。 |
+| `--prune` | 删除磁盘上已不存在的软件包配置。同时传入 `--check`、用 `--resolver` 排除了任一已启用生态或存在扫描错误/冲突时均会拒绝执行。 |
+| `--resolver <ID>` | 仅同步指定的已启用生态 ID（可重复传入）；传入未启用的 ID 会报错。 |
 
-使用 `--resolver rust --resolver nodejs` 可以限制扫描的软件生态。`--prune` 会删除完整、成功扫描中不存在的已配置软件包；部分扫描或冲突无法证明删除安全时，Semifold 会拒绝清理。
+- 重命名软件包时，若未消费的变更集中仍引用旧软件包 ID，会发出警告但不会改写变更集文件。
+- 完整匹配与冲突规则见 [配置同步](/zh/docs/workspace/config-sync/)。
 
-## 从 v0.2.x 迁移
+## `smif config migrate`
+
+原位升级旧版 TOML 配置（即使旧字段导致普通命令加载失败也可执行）：
 
 ```bash
-smif config migrate --check
 smif config migrate
+smif config migrate --check
 ```
 
-Semifold 会在严格加载项目之前读取并迁移 v0.2.x 配置。它可以替换旧 `version-mode`、规范已知的 snake_case 字段，并为旧的版本存在性检查补充必需的 `type`，同时保留无关 TOML 和注释。需要迁移时，`--check` 返回非零状态且不写文件。
+- 将 `version-mode = "semantic"`（删除旧键）与 `version-mode = { pre-release = { tag = "X" } }`（改为 `channel = "X"`）迁移为 `channel`。
+- 将已知 `snake_case` 键（`version_mode`、`channel_bump`、`depends_on`、`pre_check`、`post_version`、`extra_headers`、`extra_env`、`dry_run`）原位重命名为 `kebab-case`。
+- 为仅含 `url` 的旧 `[resolver.*.pre-check]` 补充 `type = "http"`。
+- 同一表中新旧字段同时存在时报告冲突并停止写入；不支持 `config.json`。
 
-其他命令无法按当前契约加载 TOML 配置时，会完整显示底层解析或验证错误，再提示尝试运行 `smif config migrate`。迁移仍然失败表示问题不属于受支持的旧字段转换，应按该错误手工修正；该命令不迁移 JSON 配置，也不能修复文件读取权限。
+## `smif config channel`
 
-## 设置或清除发布通道
+在默认 `stable` 与命名预发布通道之间切换：
 
 ```bash
-smif config channel set beta --package web --bump minor
-smif config channel clear --package web
+smif config channel set rc --package core
+smif config channel set rc --all --bump preserve
+smif config channel clear --package core
+smif config channel set rc --all --check
 ```
 
-`set` 接受命名通道，并要求可重复的 `--package` 或 `--all`。一次性的 `--bump preserve|patch|minor|major` 决定首次进入通道时使用的稳定版本基线；成功的 `version` 会消费它。`clear` 恢复默认稳定通道。两项操作都支持 `--check`。
+| 子命令 / 选项 | 说明 |
+| --- | --- |
+| `set <CHANNEL>` | 设置非空命名通道（拒绝 `stable`，切回稳定版请用 `clear`）。 |
+| `clear` | 删除 `channel` 及未生效的 `channel-bump`，恢复默认稳定通道。 |
+| `--package <ID>` | 目标软件包 ID（可重复）；与 `--all` 二选一。 |
+| `--all` | 应用于全部已配置软件包；与 `--package` 互斥。 |
+| `--bump <preserve\|patch\|minor\|major>` | （仅 `set`）为本次实际切换通道的包写入一次性 `channel-bump`。 |
+| `--check` | 断言目标已处于预期通道，不匹配时返回非零且不写入文件。 |
 
-对于 Node.js 软件包，如果配置的 `npm publish` 缺少匹配的 `--tag`，Semifold 会报告策略不一致，但不会替用户改写命令。
+若 `channel set` 涉及 Node.js 软件包且其 `npm publish` 命令未显式携带 `--tag`，Semifold 会给出 dist-tag 提醒。
 
-## `--check` 与 `--dry-run`
+## `--check` 与 `--dry-run` 的区别
 
-`--check` 判断持久化配置是否已经处于请求状态，适合持续集成检查配置漂移；`--dry-run` 用来预览操作。两者都不写配置，但成功条件不同。
+- `--check` 不写入文件，只要检测到差异就返回**非零退出码**（适合 CI 检查）。
+- 全局 `--dry-run` 不写入文件，打印将要应用的计划，存在差异时仍返回 **0**。

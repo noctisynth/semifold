@@ -5,12 +5,12 @@ skillTask: init
 skillCommands: [init]
 ---
 
-Run `smif init` from the repository root to create a new Semifold configuration. For an existing project, use `smif config sync` to update package discovery. `init --force` replaces the configuration.
+Run `smif init` from the repository root to create `.changes/config.toml` and optional GitHub Actions workflows. For an already-initialized repository, use `smif config sync` to update package discovery—only use `smif init --force` if you explicitly intend to replace `.changes/config.toml`.
 
-For non-interactive initialization, specify the ecosystems, base and release branches, default tags or no tags, and GitHub Actions or no GitHub Actions. `init --help` lists the corresponding options. Required choices must be supplied as arguments when prompts are unavailable.
+In non-interactive environments, pass every required choice as flags (`smif init --help` lists all options): `--resolvers` or `--no-resolvers`, `--default-tags` or `--no-default-tags`, `--base-branch`, `--release-branch`, `--github-actions` or `--no-github-actions`, and `--allow-non-root` when running from a subdirectory.
 
-The rendered release branch must differ from the base branch. CI maintains the release branch for the release pull request.
+`branches.release` (whether a literal name or a template) must differ from `branches.base`, because CI force-updates the release branch for the release pull request.
 
-Use `--dry-run` to preview initialization. After applying it, review the changeset configuration, discovered `[packages]` IDs and paths, resolver defaults, and generated GitHub Actions files.
+Preview with `smif --dry-run init ...` first. After applying, review `[packages]`, resolver defaults, and any generated `.github/workflows/` files. If GitHub Actions workflows were generated, remind the user to enable **Read and write permissions** and **Allow GitHub Actions to create and approve pull requests** in GitHub repository settings before the first CI run.
 
-See [initialization](https://semifold.noctisynth.org/docs/commands/init/) for supported choices and generated files.
+See [initialization](https://semifold.noctisynth.org/docs/commands/init/) for all options and generated files.

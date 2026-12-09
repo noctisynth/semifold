@@ -1,26 +1,22 @@
 ---
-title: Command-line overview
-description: Choose a Semifold command by task, then open its behavior guide or the complete option reference.
+title: Command line
+description: Overview of all smif and semifold commands, aliases, and side effects.
 ---
 
-The installed executable is `smif`; `semifold` is an equivalent long name. Commands are documented separately so you can understand their inputs, side effects, and recovery behavior without turning the rest of the documentation into a list of flags.
+Both `smif` and `semifold` invoke the same CLI. All commands share global `--dry-run` and `--debug` flags (pass them before or after the subcommand), and none of them use a `--non-interactive` flag—provide all required options explicitly whenever stdin is not a terminal.
 
-## Choose a command
+## Command overview
 
-| Command | Use it when you need to | Writes local files |
+| Command | Purpose | Side effects |
 | --- | --- | --- |
-| [`init`](/docs/commands/init/) | Adopt Semifold in a repository and optionally generate GitHub Actions workflows. | Yes |
-| [`commit`](/docs/commands/commit/) | Record a reviewed release intent as a changeset. | Yes |
-| [`config`](/docs/commands/config/) | Synchronize, migrate, or change release-channel configuration. | Depends on the subcommand |
-| [`status`](/docs/commands/status/) | Inspect affected packages and target versions before writing anything. | No |
-| [`version`](/docs/commands/version/) | Apply package, dependency, changelog, and changeset edits manually. | Yes |
-| [`publish`](/docs/commands/publish/) | Publish already-versioned packages in dependency order. | External side effects |
-| [`ci`](/docs/commands/ci/) | Let the generated GitHub Actions workflow maintain the release PR or publish it. | Yes |
-| [`mcp`](/docs/commands/mcp/) | Expose changeset CRUD tools to an MCP client over stdio. | Depends on the tool |
-| [`skill`](/docs/commands/skill/) | Read offline task instructions for the installed version or export the minimal skill entry point. | Only `export` |
+| [`smif init`](/docs/commands/init/) | Initialize `.changes/config.toml` and optional GitHub Actions workflows | Writes config and workflow files |
+| [`smif commit`](/docs/commands/commit/) (`smif add`) | Create a new changeset file in `.changes/` | Creates one Markdown file |
+| [`smif config`](/docs/commands/config/) | Sync packages (`sync`), migrate old configs (`migrate`), or switch release channels (`channel`) | Updates `.changes/config.toml` (unless `--check` or `--dry-run`) |
+| [`smif status`](/docs/commands/status/) | Preview the release plan for pending changesets | Local: none; GitHub Actions PR: posts/updates a PR comment |
+| [`smif version`](/docs/commands/version/) | Update manifests and `CHANGELOG.md`, run `post-version` hooks, remove changesets | Modifies manifests, changelogs, lockfiles, and `.changes/`; writes `GITHUB_OUTPUT` in CI |
+| [`smif publish`](/docs/commands/publish/) | Run registry pre-checks, publish packages in dependency order, create GitHub Releases in CI | Runs publish commands; creates GitHub Releases & writes `GITHUB_OUTPUT` in CI |
+| [`smif ci`](/docs/commands/ci/) | Orchestrate release PRs or publishing on `branches.base` in GitHub Actions | Versions, commits, force-pushes release branch & updates PR, or publishes |
+| [`smif mcp`](/docs/commands/mcp/) | Serve changeset CRUD tools over stdio MCP | Mutates changesets only when write tools are invoked |
+| [`smif skill`](/docs/commands/skill/) | List/read embedded version-matched agent guides or export `SKILL.md` | `list`/`get`: none (offline); `export`: writes `SKILL.md` to `--output` |
 
-## Guides versus reference
-
-Each command page explains normal behavior, not only syntax. Use the [complete CLI reference](/docs/commands/reference/) when you already know the workflow and only need an option name.
-
-For a first release, follow the [tutorial](/docs/getting-started/first-release/). If it generated GitHub Actions, the normal contributor path ends after committing a changeset; `smif ci` performs versioning and publishing at the appropriate base-branch runs.
+For a single-page table of every flag, short option, default, and environment variable, see the [CLI reference](/docs/commands/reference/).

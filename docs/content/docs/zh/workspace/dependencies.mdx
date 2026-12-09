@@ -1,77 +1,58 @@
 ---
-title: 依赖与版本传播
-description: 区分依赖排序、自动版本传播与跨生态 depends-on，理解为什么相关软件包会进入发布。
+title: 依赖与发布顺序
+description: 了解 Semifold 如何跨生态计算发布顺序，以及哪些依赖关系会自动触发版本传播。
 ---
 
-Semifold 把所有内置生态和插件发现的软件包放进同一张依赖图。依赖图同时回答两个不同问题：
+Semifold 会为 `.changes/config.toml` 中的所有软件包建立统一的依赖关系。所有内部依赖都会决定**发布顺序**，而**自动版本传播**遵循明确规则，避免意外触发多余发布。
 
-1. 文件修改、构建和发布时谁必须先处理；
-2. 某个依赖发布新版本时，依赖方是否也需要发布。
+## 排序与自动传播规则
 
-“参与排序”不等于“自动发布”。这是理解 `smif status` 结果最重要的区别。
-
-## 清单依赖总是参与排序
-
-只要适配器能把清单中的依赖唯一匹配到同一生态的软件包，它就成为内部依赖边。Rust 的 runtime、dev 和 build 依赖，以及 Node.js、Python、C++ 能识别的依赖，都会参与确定性拓扑排序。
-
-排序保证依赖在前、依赖方在后。没有依赖关系的软件包按稳定 `PackageId` 排序，避免相同仓库在不同运行中出现随机顺序。
-
-## 当前自动传播规则
-
-| 依赖来源 | 是否参与排序 | 依赖发布时是否自动让依赖方发布 |
+| 依赖来源 | 参与发布排序 | 自动触发 `patch` 版本传播 |
 | --- | --- | --- |
-| Rust `[dependencies]` | 是 | 只有新版本不再满足 Rust 版本约束时，依赖方获得 `patch` 发布 |
-| Rust dev/build 依赖 | 是 | 否 |
-| Node.js、Python、C++ 清单依赖 | 是 | 否 |
-| 配置中的 `depends-on` | 是 | 是，依赖方获得 `patch` 发布 |
+| Rust 运行时 `[dependencies]` | 是 | 是，**仅当**依赖的新版本不再满足清单中的版本约束时触发 |
+| Rust `dev-dependencies` 与 `build-dependencies` | 是 | 否 |
+| Node.js `dependencies`、`devDependencies`、`peerDependencies`、`optionalDependencies` | 是 | 否 |
+| Python 清单依赖 | 是 | 否 |
+| C++ `target_link_libraries` | 是 | 否 |
+| 插件声明的清单依赖 | 是 | 否 |
+| 配置中的显式 `depends-on` | 是 | 是，依赖每次发布**均会**触发至少一次 `patch` 升级 |
 
-Semifold 不使用 Rust semver 近似解释 npm、PEP 440 或 CMake 约束。因此这些生态的清单依赖当前只决定顺序。需要“底层软件包一发布，上层绑定就重新发布”时，显式配置 `depends-on`。
+- 如果依赖方本身已有直接变更集要求 `minor` 或 `major` 升级，最终取较高版本，同时仍会在变更日志的 `### Dependencies` 区段记录此次依赖更新。
+- 如果两个软件包之间同时存在原生清单依赖与显式 `depends-on`，依赖边会去重并保留 `depends-on` 的强制传播语义。
+- 通过 `version.workspace = true` 共享 `[workspace.package].version` 的 Rust crate 也会作为同一版本组整体升级，并继续向它们的依赖方传播（见 [Rust 共享工作区版本](/zh/docs/workspace/rust/#共享工作区版本)）。
 
-## 声明跨生态关系
+## 声明跨生态依赖（`depends-on`）
 
-在依赖方的软件包配置中引用依赖的稳定 `PackageId`：
+原生清单无法直接表达跨语言依赖（例如 Node.js 或 Python 绑定依赖同仓库的 Rust crate）。通过 `depends-on` 引用目标软件包 ID 即可建立关联：
 
-```toml
+```toml title=".changes/config.toml"
 [packages.rust-core]
 path = "crates/core"
 resolver = "rust"
 
 [packages.node-binding]
-path = "bindings/node"
+path = "packages/node-binding"
 resolver = "nodejs"
 depends-on = ["rust-core"]
 ```
 
-这条边产生三个结果：
+配置生效后：
 
-- `rust-core` 始终先于 `node-binding` 修改和发布；
-- `rust-core` 发生任意版本发布时，尚未进入计划的 `node-binding` 获得 `patch` 发布；
-- 如果 `node-binding` 已有 `minor` 或 `major` 变更集，保留更高提升并追加依赖传播原因。
+1. `rust-core` 始终排在 `node-binding` 之前更新与发布。
+2. `rust-core` 每次发布新版本，`node-binding` 都会自动进入本次发布计划并至少获得一次 `patch` 升级。
+3. `node-binding` 的 `CHANGELOG.md` 会自动记录 `### Dependencies` 依赖更新条目。
 
-`depends-on` 也可以连接同一生态的软件包，用来表达清单无法表示的构建或重新发布关系。
+同一生态内部若希望某两个包始终联动发布（例如两个 npm 包或 C++ 库与可执行文件），同样可以使用 `depends-on`。
 
-## 名称如何匹配
+## 确定性排序与环检测
 
-清单依赖按“软件生态 + 清单名称”匹配，不直接按 `PackageId` 匹配。因此：
+- 所有软件包按拓扑序排列：被依赖方始终排在依赖方之前。
+- 彼此无关的软件包按软件包 ID 字典序排列，确保 `status`、`version` 与 `publish` 在不同机器上的顺序完全一致。
+- 若存在循环依赖（无论在单一生态内还是跨生态），Semifold 会在写入任何文件前报错并输出完整环路（如 `a -> b -> c -> a`）。
+- `depends-on` 引用了未配置的软件包 ID 会在校验阶段直接报错。
 
-- 不在工作区内的依赖被视为外部依赖；
-- 同一生态内重复清单名称会导致歧义错误；
-- 不同生态中的同名软件包不会形成隐式边；
-- `depends-on` 必须使用配置表中的准确 `PackageId`。
+## 下一步
 
-## 诊断意外传播
-
-运行：
-
-```bash
-smif status
-```
-
-每个进入计划的软件包都会列出直接变更集或依赖传播原因。如果结果不符合预期，依次检查：
-
-1. 变更集是否引用了正确 `PackageId`；
-2. Rust runtime 版本约束是否仍包含依赖的新版本；
-3. `depends-on` 是否表达了真实的重新发布需求；
-4. 清单名称是否意外重复。
-
-未知 `PackageId` 和依赖环都会作为结构化错误停止规划。环路必须在清单或配置中消除，Semifold 不会通过任意选择顺序来掩盖它。
+- [Rust 工作区](/zh/docs/workspace/rust/)
+- [Node.js 工作区](/zh/docs/workspace/nodejs/)
+- [版本更新与发布 Pull Request](/zh/docs/workflow/version-and-release-pr/)

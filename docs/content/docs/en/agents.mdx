@@ -1,40 +1,77 @@
 ---
 title: Using Semifold with agents
-description: Install the Semifold skill and read task guidance from your installed CLI.
+description: Connect coding agents to Semifold using offline CLI skill discovery, MCP tools, and plain Markdown documentation endpoints.
 ---
 
-The Semifold skill lets an agent discover release tasks and read instructions from your installed CLI. Task guidance is available offline and stays aligned with the CLI version.
+Semifold gives AI coding agents three ways to inspect and operate a repository reliably without guessing flags or scraping HTML:
 
-## Install the skill
+1. **CLI skill discovery (`smif skill`)**: Offline, version-matched task instructions bundled inside the installed `smif` binary.
+2. **MCP server (`smif mcp`)**: Structured JSON tools for reading, creating, updating, and deleting changesets over stdio.
+3. **Plain Markdown documentation**: Machine-readable indexes and per-page Markdown files served directly from this documentation site.
 
-Export the skill into a new directory:
+## CLI skill discovery (recommended for terminal agents)
 
-```sh
-smif skill export --output ./semifold
-```
+The distributable Semifold skill is a single self-contained `SKILL.md` file that directs agents to query the locally installed CLI:
 
-The command creates a directory containing `SKILL.md`. Place that directory in the skills location supported by your agent client. The parent directory must already exist.
-
-You can also install [skills/semifold](https://github.com/noctisynth/semifold/tree/main/skills/semifold) through your client's repository skill installer, using repository `noctisynth/semifold` and path `skills/semifold`. The skill uses the [Agent Skills format](https://agentskills.io/specification).
-
-## Use task guidance
-
-1. Run `smif skill list` to list the available tasks.
-2. Run `smif skill get <task>` to read a task's instructions.
-3. Use the returned `data.commands` to find command help, then follow `data.instructions`.
-
-For example:
-
-```sh
+```bash
+smif skill list
+smif skill get changeset
 smif skill get release --language en
 ```
 
-Use `--language zh` for Chinese guidance. Without this option, Chinese system locales select Chinese; other locales select English. The [skill command reference](/docs/commands/skill/) describes the JSON response.
+- `smif skill list` returns available task IDs (`init`, `config`, `changeset`, `status`, `release`) and short summaries as JSON.
+- `smif skill get <task>` returns task instructions matched to the exact installed CLI version, plus related command paths for `smif <command> --help`.
+- Both commands run offline and do not require an initialized repository or network access.
 
-Use the same executable for guidance and execution. After upgrading or switching executables, read the task list and instructions again. The installed skill entry point can be reused across CLI upgrades that support the same discovery protocol.
+Export the skill file into a new directory for your agent client:
 
-## Browse the guides
+```bash
+smif skill export --output ~/.agents/skills/semifold
+```
 
-The task guides cover [initialization](/docs/agent-tasks/init/), [configuration](/docs/agent-tasks/config/), [changesets](/docs/agent-tasks/changeset/), [release inspection](/docs/agent-tasks/status/), and [release workflows](/docs/agent-tasks/release/), with [common preparation and verification steps](/docs/agent-tasks/shared/).
+Or install it from the Semifold repository:
 
-For Markdown product documentation, use the [English index](/llms.txt), [Chinese index](/zh/llms.txt), or [complete bilingual text](/llms-full.txt). Each documentation page also links to its Markdown version.
+```bash
+npx skills add noctisynth/semifold --skill semifold
+```
+
+If an agent switches to a different `smif` executable or upgrades versions, it should re-run `smif skill list` and `smif skill get <task>` with the same executable it will run commands with. See [`smif skill`](/docs/commands/skill/) for the full JSON format and options.
+
+## MCP server (recommended for IDE and chat clients)
+
+Start Semifold's stdio MCP server in your client configuration when you want structured changeset tools instead of shell commands:
+
+```json
+{
+  "mcpServers": {
+    "semifold": {
+      "command": "smif",
+      "args": ["mcp", "--project-root", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+The server exposes four tools—`get_changeset`, `create_changeset`, `update_changeset`, and `delete_changeset`—using SHA-256 optimistic concurrency revisions (`revision`) to prevent stale overwrites, and honors global `--dry-run`. See the [MCP server guide](/docs/automation/mcp/) for schemas and error codes.
+
+## Plain Markdown documentation
+
+For web-connected agents that need product references beyond the bundled task guides:
+
+- English index: [https://semifold.noctisynth.org/llms.txt](https://semifold.noctisynth.org/llms.txt)
+- Chinese index: [https://semifold.noctisynth.org/zh/llms.txt](https://semifold.noctisynth.org/zh/llms.txt)
+- Complete bilingual text: [https://semifold.noctisynth.org/llms-full.txt](https://semifold.noctisynth.org/llms-full.txt)
+
+Every documentation page also advertises its plain Markdown counterpart via an HTML `<link rel="alternate" type="text/markdown">` tag (for example, `/markdown/en/commands/ci.md` or `/markdown/zh/commands/ci.md`).
+
+## Safe operating practices
+
+- **Use complete flags, never prompts**: Semifold does not have a `--non-interactive` flag. Pass every required option explicitly so commands never wait on stdin.
+- **Preview before mutating**: Run `smif status`, `smif config sync --check`, or `--dry-run` before running mutating commands.
+- **Keep write scopes explicit**: Creating a changeset does not imply authorization to push branches, merge pull requests, or publish packages.
+
+## Related pages
+
+- [Agent task guides](/docs/agent-tasks/shared/)
+- [MCP server integration](/docs/automation/mcp/)
+- [`smif skill` command](/docs/commands/skill/)

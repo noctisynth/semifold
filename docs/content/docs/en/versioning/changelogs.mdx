@@ -1,0 +1,112 @@
+---
+title: Changelogs
+description: Understand default changelog formatting, dependency update notes, custom two-stage templates, and automatic release markers.
+---
+
+During `smif version`, Semifold generates a release block for each released package and prepends it to `<package.path>/CHANGELOG.md` right below the `# Changelog` heading, preserving all earlier history. If `CHANGELOG.md` does not exist yet, Semifold creates it with a `# Changelog` title.
+
+## Built-in format
+
+Out of the box, each release block includes:
+
+- A `## <version>` heading
+- One `### <Section>` heading per tag from `[tags]` (entries without a tag go under `### Changes`)
+- Each changeset rendered as a Markdown list item with optional commit and pull request metadata appended to the first paragraph
+- Multi-paragraph summaries formatted with subsequent paragraphs indented by 4 spaces inside the same list item (single line wraps inside a paragraph are joined with spaces)
+- A `### Dependencies` section listing updated internal dependencies when a package was pulled into the release via dependency propagation:
+
+```markdown
+## 0.2.0
+
+### New Features
+
+- Add streaming response support. ([#42](https://github.com/org/repo/pull/42) by @alice)
+
+    Existing buffered calls remain unchanged.
+
+### Dependencies
+
+- Update core to 0.2.0.
+```
+
+If GitHub pull request metadata lookups fail (for example, rate limits or network issues), `smif version` logs a warning and still writes the changelog without PR links. Under `smif --dry-run version`, remote PR metadata lookups are skipped.
+
+## Customizing templates (`[changelog]`)
+
+You can customize changelog output at the workspace level using two strict MiniJinja string templates in `.changes/config.toml` (`smif init` writes the default templates into `[changelog]` so you can edit them directly):
+
+```toml title=".changes/config.toml"
+[changelog]
+changeset-template = """
+- {{ changeset.summary_paragraphs[0] | join(" ") }}{% if changeset.pull_request %} ([#{{ changeset.pull_request.number }}]({{ changeset.pull_request.web_url }})){% elif changeset.commit %} (`{{ changeset.commit.short_sha }}`){% endif %}
+"""
+
+template = """
+## {{ package.next_version }}
+{% for section in sections %}
+
+### {{ section.name }}
+
+{% for entry in section.entries %}
+{{ entry.content }}
+{% endfor %}
+{% endfor %}
+{% if dependency_updates %}
+
+### Dependencies
+
+{% for dep in dependency_updates %}
+- Update {{ dep.package }} to {{ dep.next_version }}.
+{% endfor %}
+{% endif %}
+"""
+```
+
+Rendering runs in two stages:
+
+1. **`changeset-template`** renders each changeset entry individually.
+2. **`template`** renders the package's full release block, consuming the pre-rendered entries via `sections[*].entries[*].content` (or iterating over raw `changesets` directly to bypass `changeset-template`).
+
+Both templates use strict undefined-variable checking and are compiled and validated before any file is written (including during `smif --dry-run version`). Empty output or undefined variables fail the command before modifying files.
+
+### Template variables
+
+**Available in both `changeset-template` and `template`:**
+
+- `release.plan.packages`, `release.plan.changesets`, `release.plan.common_version`, `release.plan.fingerprint`
+- `release.repository` (`host`, `owner`, `name`, `web_url`, `commit`) and `release.ci` (`provider`, `run_id`, `run_url`, `ref_name`) when available
+- `package.id`, `package.name`, `package.ecosystem`, `package.current_version`, `package.next_version`, `package.version` (alias for `next_version`), `package.tag`, `package.path`, `package.private`
+
+**Additional variables in `changeset-template`:**
+
+- `section`: Resolved heading name from `[tags]` (or `"Changes"`)
+- `changeset.id`, `changeset.summary`, `changeset.summary_paragraphs` (array of paragraphs, each an array of lines)
+- `changeset.commit` (`sha`, `short_sha`, `author`, `web_url` — commit author email is never exposed)
+- `changeset.pull_request` (`number`, `title`, `web_url`, `author`)
+
+**Additional variables in `template`:**
+
+- `sections`: Stable-ordered list of `{ name, entries }`, where each entry has `{ changeset, section, content }`
+- `changesets`: Raw list of `{ changeset, section }`
+- `dependency_updates`: List of `{ package, next_version }`
+
+## Automatic release markers
+
+When either custom `[changelog]` template is configured—or when an existing `CHANGELOG.md` already contains markers—Semifold automatically wraps each newly inserted release block in hidden HTML comments:
+
+```markdown
+<!-- semifold:release version=1.2.0 -->
+(rendered release block)
+<!-- semifold:release:end -->
+```
+
+These markers let `smif publish` extract the exact release notes for GitHub Releases regardless of what heading style your custom template uses (older files without markers continue to parse from the first `## ` heading).
+
+<Callout type="warn">
+  **Do not write `<!-- semifold:release ... -->` or `<!-- semifold:release:end -->` inside your custom templates.** Semifold manages these markers automatically and rejects any template output that emits them directly.
+</Callout>
+
+## Next steps
+
+- [Configuration reference](/docs/configuration/reference/#changelog)
+- [Publishing & recovery](/docs/workflow/publish/)

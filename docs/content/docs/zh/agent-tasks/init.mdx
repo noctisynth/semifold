@@ -1,16 +1,16 @@
 ---
-title: 在仓库中接入 Semifold
-description: 初始化包发现、变更集配置与可选的 GitHub Actions。
+title: 在仓库中初始化 Semifold
+description: 初始化软件包发现、变更集配置与可选的 GitHub Actions 工作流。
 skillTask: init
 skillCommands: [init]
 ---
 
-在仓库根目录运行 `smif init`，创建 Semifold 配置。已有项目使用 `smif config sync` 更新包发现结果。`init --force` 会替换配置。
+在仓库根目录运行 `smif init` 创建 `.changes/config.toml` 与可选 GitHub Actions 工作流。已有配置的项目应使用 `smif config sync` 同步包变化；只有明确要从头替换配置时才使用 `smif init --force`。
 
-非交互初始化需要指定扫描的生态、基础分支和发布分支、默认 tag 或不使用 tag，以及生成或不生成 GitHub Actions。`init --help` 列出了对应选项。无法使用交互提示时，必填选择需要通过参数提供。
+无交互环境下需显式传入全部必填选项（完整选项见 `smif init --help`）：`--resolvers` 或 `--no-resolvers`、`--default-tags` 或 `--no-default-tags`、`--base-branch`、`--release-branch`、`--github-actions` 或 `--no-github-actions`，在子目录运行时附带 `--allow-non-root`。
 
-渲染后的发布分支必须不同于基础分支。CI 使用发布分支维护发布 PR。
+`branches.release`（无论是固定名称还是模板渲染结果）必须与 `branches.base` 不同，因为 CI 会强制更新发布分支以维护发布 Pull Request。
 
-使用 `--dry-run` 预览初始化。应用后检查变更集配置、发现的 `[packages]` ID 与路径、resolver 默认值，以及生成的 GitHub Actions 文件。
+先用 `smif --dry-run init ...` 预览。应用后检查 `[packages]`、默认解析器配置及生成的 `.github/workflows/` 文件。如启用了 GitHub Actions，请提醒用户在仓库设置中开启 **Read and write permissions** 及 **Allow GitHub Actions to create and approve pull requests**。
 
-支持的选择和生成文件见[初始化文档](https://semifold.noctisynth.org/zh/docs/commands/init/)。
+详细选项见 [初始化命令](https://semifold.noctisynth.org/zh/docs/commands/init/)。

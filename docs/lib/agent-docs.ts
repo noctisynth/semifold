@@ -37,10 +37,17 @@ export function renderIndex(pages: AgentPage[], locale: 'en' | 'zh'): string {
     groups.set(group, entries);
   }
   const labels: Record<string, [string, string]> = {
-    overview: ['Overview', '概览'], 'getting-started': ['Getting started', '开始使用'],
+    overview: ['Overview', '概览'],
+    'getting-started': ['Getting started', '开始使用'],
+    workflow: ['Release workflow', '发布工作流'],
+    workspace: ['Workspaces', '工作区'],
+    versioning: ['Versioning and changelogs', '版本与变更日志'],
+    automation: ['Automation', '自动化集成'],
+    plugins: ['Plugins', '插件'],
+    configuration: ['Configuration', '配置'],
+    commands: ['Commands', '命令'],
     'agent-tasks': ['Agent task guides', 'Agent 任务指南'],
-    commands: ['Commands', '命令'], configuration: ['Configuration', '配置'],
-    workspace: ['Workspaces', '工作区'], concepts: ['Concepts', '概念'], plugins: ['Plugins', '插件'],
+    concepts: ['Concepts', '概念'],
   };
   for (const [group, entries] of groups) {
     lines.push(`## ${labels[group]?.[chinese ? 1 : 0] ?? group}`, '');

@@ -1,40 +1,37 @@
 ---
-title: Publishing
-description: Build a fresh publish plan from versioned manifests and changelogs, then release packages in dependency order.
+title: Publish packages (publish)
+description: Run registry pre-checks, publish packages in dependency order, and create GitHub Releases in CI.
 ---
 
-`smif publish` handles packages whose version and changelog edits are already present. It does not depend on the changesets consumed by `version`.
+`smif publish` builds a publish plan from the current manifests, `CHANGELOG.md` files, and `.changes/config.toml`, verifies registry availability, and publishes eligible packages in dependency order.
 
 ```bash
-smif publish --dry-run
 smif publish
 ```
 
-When generated GitHub Actions are enabled, merging the prepared release pull request triggers the recommended publish path through [`smif ci`](/docs/commands/ci/). Do not run a duplicate local publish for that release.
+## Options
 
-## Planning and preflight
+| Option | Default | Description |
+| --- | --- | --- |
+| `-r`, `--github-release` | `true` | Create GitHub Releases and upload configured `assets` when running inside GitHub Actions. Automatically disabled outside GitHub Actions; pass `--github-release=false` to disable in CI. |
+| `-d`, `--allow-dirty` | `false` | Allow running when the Git working tree has uncommitted changes. |
 
-Semifold inspects current manifests and changelogs, orders packages through the workspace graph, expands configured commands, and performs every available registry pre-check before starting publish commands. Missing changelogs, versions already present, and package policy become explicit skip reasons.
+## Execution behavior
 
-A private package skips registry preflight and publish commands only. Effective private status uses package-level `publish` first and falls back to manifest or plugin discovery when it is omitted. A private package does not create a GitHub Release by default; with explicit `github-release = true` and `--github-release`, Semifold still creates its Release and uploads assets. The final status is a private-package skip only when no Forge work remains.
+1. **Changelog gate**: Packages missing `<package.path>/CHANGELOG.md` are skipped completely (`missing-changelog`), even before private-package checks. When GitHub Releases are enabled, latest changelog blocks are parsed during planning so malformed changelogs fail before any publish command runs.
+2. **Pre-checks**: Runs all configured `[resolver.<id>].pre-check` checks (`http` or `command`) up front for publishable packages. Any pre-check failure aborts immediately before publishing anything. Versions already in the registry are marked `registry-version-exists` and skip registry commands.
+3. **Publish & assets**: Executes `[resolver.<id>].prepublish` and `[resolver.<id>].publish` in topological order. Expands `packages.<id>.assets` globs **after** publish commands finish; missing explicit files or unmatched globs fail the package.
+4. **GitHub Releases (CI)**: Creates `<manifest-name>-v<version>` releases and uploads assets for packages whose effective `github-release` policy is `true`—even if registry commands were skipped because the version was already published. If the GitHub Release already exists (`already-exists`), Semifold skips it without re-uploading or overwriting assets.
+5. **Workflow output**: When `GITHUB_ACTIONS=true` and `GITHUB_OUTPUT` is set, writes `semifold-publish` JSON output (including on `--dry-run` and partial failure).
 
-HTTP checks treat `200` as existing and `404` as missing; unexpected status codes fail safely. Command checks use the configured JSON Lines contract.
+## Dry-run & partial failure recovery
 
-## Execution
+```bash
+smif --dry-run publish
+```
 
-For each eligible package, Semifold runs configured pre-publish and publish commands in dependency order. The final report separates `succeeded`, `skipped`, `failed`, and `not-started` packages so a partial failure can be retried without guessing.
+Under `--dry-run`, Semifold runs all read-only registry pre-checks, executes only commands marked `dry-run = true`, skips all other commands, and skips GitHub Release creation and asset uploads.
 
-| Option | Behavior |
-| --- | --- |
-| `--dry-run` | Runs read-only preflight and skips registry and Forge mutations. Commands run only when explicitly allowed for dry run. |
-| `--allow-dirty` | Accepts the current worktree diff as intentional publish input. |
-| `--github-release` | Creates configured GitHub Releases and uploads assets; only accepted in CI. |
+If publishing fails partway through, remaining packages stop as `not-started` and already-published versions are not rolled back. Re-running `smif publish` after fixing the issue skips already-published versions automatically. If asset upload fails after a GitHub Release was already created, fix the build/upload issue and publish a new version.
 
-If a registry version already exists, its registry command is skipped. With GitHub Releases enabled, Semifold can still create a missing Release; an already existing Release does not re-upload missing assets.
-
-
-## GitHub error diagnostics
-
-GitHub failures identify the operation and include the HTTP status, API message, validation details, and documentation link when available. Client failures include their underlying error chain. These details do not require `--debug`; GitHub tokens are redacted. A 403 includes permission checks appropriate to the operation, without assuming that permissions are the only possible cause.
-
-Release creation and asset upload failures retain the package and failure stage, partial publish report, and recovery guidance. An existing Release still follows the normal idempotent skip behavior.
+GitHub Release or asset upload failures are fatal and report full details—see [GitHub error diagnostics](/docs/automation/github-actions/#5-github-error-diagnostics) and [Publishing & recovery](/docs/workflow/publish/).

@@ -1,48 +1,52 @@
 ---
-title: 初始化
-description: 发现软件包、创建 Semifold 配置，并按需生成受支持的 GitHub Actions 工作流。
+title: 初始化（init）
+description: 初始化 .changes/config.toml、扫描软件包并按需生成 GitHub Actions 工作流。
 ---
 
-`smif init` 用来让一座仓库开始使用 Semifold。它通常只在仓库根目录执行一次；以后增加、删除或移动软件包时，使用 [`smif config sync`](/zh/docs/commands/config/)。
+`smif init` 用于在 Git 仓库中初始化 Semifold：扫描所选生态的软件包，生成 `.changes/config.toml`（包含默认 `[changelog]` 模板与解析器钩子），并按需创建 GitHub Actions 工作流文件。
 
 ```bash
 smif init
 ```
 
-## 默认交互流程
+如果仓库已存在 `.changes/config.toml`（或 `.changesets/config.toml`）且未传入 `--force`，`smif init` 会直接提示跳过并以 `0` 退出。后续新增或删除包时请使用 [`smif config sync`](/zh/docs/commands/config/)，不要用 `smif init --force`，后者会重新生成并覆盖自定义配置。
 
-在终端中，Semifold 会询问要扫描的内置软件生态、基础与发布分支名称、默认变更日志分类，以及是否生成 GitHub Actions。完成软件包发现后，它会规划并写入：
+## 参数选项
 
-- `.changes/config.toml`：分支、标签、变更日志模板、发现的软件包和解析器默认配置；
-- `.github/workflows/semifold-ci.yaml`：选择 GitHub Actions 时生成；
-- `.github/workflows/semifold-status.yaml`：选择 GitHub Actions 时生成，用于拉取请求状态评论。
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-t`, `--target <DIR>` | `.changes` | 配置与变更集目录（`.changes` 或 `.changesets`）。 |
+| `-r`, `--resolvers <ECOSYSTEM>` | 交互选择 | 启用的内置生态（`rust`、`nodejs`、`python`、`cpp`），可重复传入；与 `--no-resolvers` 互斥。 |
+| `--no-resolvers` | `false` | 初始化时不启用任何内置生态。 |
+| `--default-tags` / `--no-default-tags` | 交互确认 | 是否写入默认 `[tags]`（`feat`、`fix`、`perf`、`refactor`、`chore`），二者互斥。 |
+| `--base-branch <BRANCH>` | 交互输入（`main`） | 基础合入分支名。 |
+| `--release-branch <BRANCH>` | 交互输入（`release`） | CI 维护的独立发布分支名，不能与 `--base-branch` 相同。 |
+| `--github-actions` / `--no-github-actions` | 交互确认 | 是否生成 `.github/workflows/` 工作流文件，二者互斥。 |
+| `--allow-non-root` | `false` | 在仓库子目录中运行时跳过确认直接继续（文件仍创建在仓库根目录）。 |
+| `-f`, `--force` | `false` | 覆盖已有的 Semifold 配置。 |
 
-初始化后应立即检查 `[packages]` 下稳定的软件包 ID（`PackageId`）和路径。
+## 无交互调用
 
-## 自动化调用
-
-不能交互的调用者必须明确回答每一项选择：
+传齐全部必填参数后命令直接执行；在非交互终端下缺少参数时会立即报错并提示缺失的选项名：
 
 ```bash
-smif init --resolvers rust --resolvers nodejs \
+smif init \
+  --target .changes \
+  --resolvers rust \
+  --resolvers nodejs \
+  --default-tags \
   --base-branch main \
   --release-branch release \
-  --default-tags \
-  --github-actions
+  --github-actions \
+  --allow-non-root
 ```
 
-需要明确选择空结果时，使用对应的 `--no-resolvers`、`--no-default-tags` 或 `--no-github-actions`。这种形式用于自动化，不是本地使用的前置知识。
+预演初始化计划而不写入磁盘：
 
-## 重要选项
+```bash
+smif --dry-run init --resolvers rust --default-tags --base-branch main --release-branch release --no-github-actions
+```
 
-| 选项 | 行为 |
-| --- | --- |
-| `--target <路径>` | 把变更集目录从默认 `.changes` 改为其他位置。 |
-| `--resolvers <ID>` | 扫描一种内置软件生态；可以重复指定。 |
-| `--base-branch <名称>` | 选择接收自动生成的发布 Pull Request 的基础分支。 |
-| `--release-branch <名称或模板>` | 选择由自动化维护的发布分支；模板渲染后也不能与基础分支相同。 |
-| `--force` | 明确重新初始化已有配置，不用于日常同步软件包。 |
-| `--allow-non-root` | 允许从子目录调用，同时使用自动发现的仓库根目录。 |
-| `--dry-run` | 只规划和报告初始化结果，不写文件。 |
+## 生成 GitHub Actions 后的权限设置
 
-发现失败或必要选择无效时，初始化会在写入前停止。尤其不要把 `--release-branch` 当成当前基础分支的另一个名称：生成的 CI 会强制更新该分支，并维护一条返回 `--base-branch` 的 Pull Request。已有仓库不要把 `--force` 当作维护方式，因为它可能替换有意制定的策略；请先运行 `smif config sync --check`。
+首次触发工作流前，请在 GitHub 仓库的 **Settings → Actions → General → Workflow permissions** 中选择 **Read and write permissions**，并勾选 **Allow GitHub Actions to create and approve pull requests**。详见 [GitHub Actions 集成](/zh/docs/automation/github-actions/)。

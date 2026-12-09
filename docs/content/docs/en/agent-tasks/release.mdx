@@ -7,30 +7,29 @@ skillCommands: [status, version, publish, ci]
 
 ## GitHub Actions
 
-For repositories using the generated GitHub Actions workflow:
+For repositories using Semifold's GitHub Actions workflow:
 
 1. Create a changeset and check the plan with `smif status`.
-2. Merge the change into the configured base branch. `smif ci` prepares and maintains the release pull request.
-3. Review and merge the release pull request. CI publishes the prepared versions.
+2. Merge the change into `branches.base`. `smif ci` applies versions, writes `semifold-version` workflow output, force-pushes `branches.release`, and opens or updates the release pull request.
+3. Review and merge the release pull request. `smif ci` sees no pending changesets, publishes unpublished packages in dependency order, creates GitHub Releases, and writes `semifold-publish` workflow output.
 
-This workflow handles versioning and publishing in CI. `ci` runs only in GitHub Actions and skips branches other than the configured base branch. Pending changesets select release pull request preparation; no pending changesets select publishing. The rendered release branch must differ from the base branch.
+`smif ci` runs only on `branches.base` inside GitHub Actions (other branches skip cleanly). Ensure registry credentials and GitHub repository workflow permissions are configured before merging.
 
 ## Manual release
 
-For repositories using a manual release workflow:
+For repositories releasing manually:
 
-1. Check configured hooks, pre-checks, and the worktree diff.
-2. Preview `smif version --dry-run`, then run `smif version`. This updates package versions, eligible internal requirements, and changelogs, and consumes changesets.
-3. Review the generated diff, run repository checks, and commit the version changes.
-4. Preview `smif publish --dry-run`, then run `smif publish`.
+1. Check configured hooks, pre-checks, registry credentials, and `git status`.
+2. Preview with `smif --dry-run version`, then run `smif version` to update manifests, changelogs, and `post-version` hooks, and remove applied changesets.
+3. Review `git diff`, run tests, and commit the version changes.
+4. Preview with `smif --dry-run publish`, then run `smif publish`.
 
-`--allow-dirty` includes existing worktree changes in the operation. Dry-run-enabled configured commands can execute during previews, and publish preflight can access registries.
+Local `smif publish` never creates GitHub Releases (GitHub Releases run automatically in GitHub Actions). Pass `--allow-dirty` only when uncommitted local changes are intentional. Note that `smif publish` skips any package missing `<package.path>/CHANGELOG.md`.
 
-## Recover a failed release
+## Recover from a failed release
 
-- A planning or validation failure during version preparation leaves package files and changesets unchanged. A post-version hook failure can leave applied edits and retained changesets. Review the diff, fix the hook, and follow the reported recovery steps before retrying.
-- Publishing uses versioned manifests and changelogs. Check each package's `succeeded`, `failed`, `skipped`, or `not-started` status and its failed stage. Existing registry versions skip registry publishing. With GitHub Releases enabled, a missing Release may still be created; existing Releases do not receive missing assets automatically on retry.
-- For a CI failure, check the reported preparation, push, or release pull request stage and the corresponding files or remote results before retrying.
-- Status comment-write and changelog metadata failures can be warnings. Release pull request and publishing failures stop the corresponding operation.
+- **Version failure**: Validation or template failures leave all files and changesets untouched. A `post-version` hook failure leaves written version files and all changesets on disk—inspect `git status`, fix the hook, and retry.
+- **Publish failure**: Check each package's `succeeded`, `skipped`, `failed`, or `not-started` status and failure stage. Fix the issue and re-run `smif publish` (or the CI job): pre-checks skip already-published registry versions and continue. If a GitHub Release is missing after registry publish succeeded, re-running still creates it; if a Release already exists after an asset upload failure, fix the issue and cut a new version because retries do not re-upload assets.
+- **CI or GitHub API failures**: Status comment writes and optional changelog GitHub PR metadata lookups degrade to warnings; release PR, push, and publish failures stop the command and report the failed operation.
 
-See [versioning](https://semifold.noctisynth.org/docs/commands/version/), [publishing](https://semifold.noctisynth.org/docs/commands/publish/), [CI](https://semifold.noctisynth.org/docs/commands/ci/), and [status](https://semifold.noctisynth.org/docs/commands/status/) for detailed command behavior.
+See [version](https://semifold.noctisynth.org/docs/commands/version/), [publish](https://semifold.noctisynth.org/docs/commands/publish/), [CI](https://semifold.noctisynth.org/docs/commands/ci/), and [status](https://semifold.noctisynth.org/docs/commands/status/).

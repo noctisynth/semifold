@@ -1,65 +1,38 @@
 ---
-title: Continuous integration
-description: Run the generated GitHub Actions release-PR or publish branch behavior from one command.
+title: Continuous integration (ci)
+description: Automate release pull requests and publishing on branches.base in GitHub Actions with smif ci.
 ---
 
-`smif ci` is the recommended release entry point for repositories that selected GitHub Actions during `smif init`. It refuses to run outside GitHub Actions and skips branches other than the configured base branch.
+`smif ci` runs Semifold's complete release automation inside GitHub Actions. It takes no subcommand-specific flags (global `--dry-run` and `--debug` still apply).
 
 ```bash
 smif ci
 ```
 
-## When changesets are present
+## Behavior on `branches.base`
 
-On the base branch, `ci` computes the version operation, renders the configured release branch, commit message, and pull request title, applies the version files, force-updates that branch, and creates or refreshes its pull request back to the base branch. The commit message and pull request title both default to `chore(release): bump versions`; optionally customize them under `[release]` with the same strict `release.*` context used by the branch template.
+When running on a branch other than `branches.base`, `smif ci` exits `0` without making changes.
 
-The rendered release branch must differ from the base branch. Semifold checks this before applying version files or changing Git refs; using the base branch as the release branch is rejected rather than treated as a trunk-release workflow.
+On `branches.base`:
 
-Contributors therefore only need to commit a changeset with their code and merge that pull request. Maintainers review versions and changelogs in the generated release pull request.
+- **Pending changesets exist**:
+  1. Verifies the rendered `branches.release` differs from `branches.base`, and checks that the repository has a valid `origin` remote before touching files.
+  2. Applies version and changelog updates, runs `post-version` hooks, and removes applied changesets.
+  3. Writes the `semifold-version` workflow output (before remote PR calls so downstream `always()` jobs still have version data if a network call fails).
+  4. Commits changes with Semifold's bot identity (leaving the repository's `user.name` and `user.email` unchanged), force-pushes `branches.release`, and opens or updates the release pull request into `branches.base` (respecting the 65,536-byte PR body budget).
+- **No pending changesets exist**:
+  1. Runs the full `smif publish` flow in dependency order with GitHub Releases enabled.
+  2. Writes the `semifold-publish` workflow output.
 
-Release pull request bodies normally include each package's changelog. If the body exceeds a conservative 65,536 UTF-8 byte budget, Semifold replaces it with a package version summary and a notice directing reviewers to the pull request's **Files changed** tab for the complete changelogs. The summary includes only complete package entries that fit the budget, in package ID order. Changelog files remain complete. This protection applies both when creating and when updating the pull request; no configuration is required.
+## Required environment & permissions
 
-## When no changesets remain
+- **Repository permissions**: Enable **Read and write permissions** and **Allow GitHub Actions to create and approve pull requests** in **Settings → Actions → General → Workflow permissions**.
+- **Environment variables**: `GITHUB_ACTIONS=true`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_REF_NAME` (or `GITHUB_REF`), plus `GITHUB_OUTPUT` for workflow outputs and any registry credentials (such as `CARGO_REGISTRY_TOKEN` or `NODE_AUTH_TOKEN`). `GITHUB_SERVER_URL` is optional for GitHub Enterprise Server.
 
-After the release pull request is merged, the next base-branch run sees no pending changesets and calls the publish operation with GitHub Release handling enabled. Packages are checked and published in dependency order.
+## Git requirements
 
-<LifecycleDiagram
-  items={[
-    'Code and changeset reach the base branch',
-    'Automation maintains the release pull request',
-    'The release pull request returns to the base branch',
-    'Packages publish in dependency order',
-  ]}
-/>
+- Semifold does not require a system `git` binary on the runner.
+- The checkout must have a clean, non-sparse, non-conflicted Git index and an `origin` remote (use `fetch-depth: 0` in `actions/checkout` so changelog commit history is available).
+- If the runner user differs from the checkout directory owner, configure the exact repository path in `git config --global --add safe.directory /path/to/repo` (rather than a `/*` wildcard) so remote push succeeds.
 
-## Environment and outputs
-
-The command relies on `GITHUB_ACTIONS`, `GITHUB_REF_NAME`, `GITHUB_REPOSITORY`, and `GITHUB_TOKEN`. The generated workflow uses the stable step ID `semifold`. The branch that actually runs writes either the `semifold-version` or `semifold-publish` step output key, and the job maps them to `version` and `publish`:
-
-```yaml
-jobs:
-  release:
-    outputs:
-      version: ${{ steps.semifold.outputs['semifold-version'] }}
-      publish: ${{ steps.semifold.outputs['semifold-publish'] }}
-    steps:
-      - id: semifold
-        run: smif ci
-```
-
-Downstream jobs read `needs.release.outputs.version` or `needs.release.outputs.publish`. The branch that did not run produces an empty string. On a partial publish failure, Semifold tries to write publish JSON with recovery states before returning a non-zero status.
-
-`--dry-run` prepares the selected branch behavior without pushing a branch, creating a pull request, or publishing. Use the generated workflow as the supported baseline instead of reconstructing permissions from a minimal snippet.
-
-
-## GitHub error diagnostics
-
-GitHub failures identify the operation and include the HTTP status, API message, validation details, and documentation link when available. Client failures include their underlying error chain. These details do not require `--debug`; GitHub tokens are redacted. A 403 includes permission checks appropriate to the operation, without assuming that permissions are the only possible cause.
-
-Release pull request queries, creation, updates, and branch push failures stop the command. When `ci` selects publishing, it uses the same Release and asset diagnostics as `publish`.
-
-## Local Git and push compatibility
-
-Local operations use gix, including staging and creating the release commit. The release branch starts at the current HEAD; Semifold switches the HEAD reference without checking out the same tree again, preserving the generated version files. The bot identity is supplied to the commit and reflogs without overwriting repository `user.name` or `user.email` configuration. Conflicted or sparse indexes are rejected before staging.
-
-Only remote push uses libgit2, with the existing `origin` and token authentication. When changesets require a release PR, Semifold checks that the push adapter can open the repository and find `origin` before applying release files. This is a local preflight, not a network or credential check. libgit2's directory-wildcard ownership limitation still applies to this path. Skipped branches, dry runs, and the no-changeset publish path do not open the push adapter. `smif publish` does not push a Git branch.
+GitHub API errors are fatal and report full details—see [GitHub Actions guide](/docs/automation/github-actions/) and [GitHub error diagnostics](/docs/automation/github-actions/#5-github-error-diagnostics).

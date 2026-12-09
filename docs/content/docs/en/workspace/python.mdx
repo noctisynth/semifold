@@ -1,71 +1,58 @@
 ---
-title: Python workspaces
-description: pyproject.toml, setup.cfg, dynamic version sources, discovery directories, and release-channel limits.
+title: Python
+description: Discovery, PEP 621/Poetry/Hatch/setup.cfg support, PEP 440 channel encoding, and publishing for Python packages.
 ---
 
-The built-in Python adapter prefers `pyproject.toml` and falls back to `setup.cfg` when no usable project metadata is available. It handles both static versions and a defined set of common dynamic-version layouts.
+Semifold supports Python packages using PEP 621 (`pyproject.toml`), Poetry, Hatch, and `setup.cfg`.
 
-## Package discovery
+## Discovery & manifest formats
 
-Semifold inspects the project root and direct children of:
+Semifold scans the repository root and common monorepo directories (`packages/*`, `libs/*`, `python/*`, `bindings/*`) for Python manifests:
 
-- `packages/*`;
-- `libs/*`;
-- `apps/*`.
+- **PEP 621**: `[project]` in `pyproject.toml`
+- **Poetry**: `[tool.poetry]` in `pyproject.toml`
+- **Hatch**: `[tool.hatch.version].path` pointing to a Python module containing `__version__ = "..."`
+- **`setup.cfg`**: `[metadata]` with `name` and `version` (including `attr:` references to a Python module)
 
-A directory is parsed only when it contains `pyproject.toml` or `setup.cfg`. Arbitrarily deep directories, tool-specific workspace declarations, and projects generated at runtime are not discovered automatically. Use an adjusted layout or a plugin for those cases.
+Python packages do not have a standard native private flag, so Semifold treats discovered packages as publishable by default. Set `publish = false` in `.changes/config.toml` for internal packages.
 
-Supported project metadata includes:
+### Dynamic versions
 
-- PEP 621 `[project]`;
-- Poetry `[tool.poetry]`;
-- package metadata in `setup.cfg`.
+- **Hatch / `setup.cfg` Python module**: Semifold reads and updates `__version__` inside the referenced `.py` file.
+- **Rust-backed dynamic versions** (for example, Maturin projects reading version from `Cargo.toml`): Semifold can read `Cargo.toml` for inspection, but never edits `Cargo.toml` from the Python resolver—configure the Rust crate under `resolver = "rust"` and connect them with `depends-on` if they should release together.
+- If a dynamic version cannot be resolved during discovery, Semifold warns and falls back to `0.0.0` so discovery can complete; fix the version source before running `smif version`.
 
-## Dynamic versions
+## Internal dependencies
 
-When PEP 621 declares `dynamic = ["version"]`, the adapter checks these explicitly supported sources:
+- Internal Python dependencies declared in `pyproject.toml` or `setup.cfg` participate in publish ordering.
+- Python manifest dependencies do not trigger automatic version propagation; declare explicit `depends-on` in `.changes/config.toml` when dependent packages should bump together.
 
-- a static `__version__` in a common package `__init__.py`;
-- `__version__.py`;
-- the corresponding file under a `src/...` layout;
-- a sibling `Cargo.toml` version for common maturin or PyO3 projects;
-- Hatch `version.path`.
+## Release channels (PEP 440)
 
-Only a source that can be located and parsed statically can be edited safely. When a dynamic version cannot currently be read, discovery warns and uses `0.0.0`. Before creating real version edits, confirm that the source is in the supported set so a placeholder is not mistaken for repository fact.
+Semifold maps supported named release channels bidirectionally between SemVer and PEP 440:
 
-## Version edits
+| Channel | Semifold version | Written to Python manifest (PEP 440) |
+| --- | --- | --- |
+| `alpha` | `1.2.0-alpha.0` | `1.2.0a0` |
+| `beta` | `1.2.0-beta.1` | `1.2.0b1` |
+| `rc` | `1.2.0-rc.2` | `1.2.0rc2` |
+| `post` | `1.2.0-post.1` | `1.2.0.post1` |
 
-Depending on the discovered source, Semifold can edit:
-
-- PEP 621 `project.version`;
-- Poetry `version`;
-- the version field in `setup.cfg`;
-- a static `__version__`;
-- the file referenced by Hatch `version.path`.
-
-A Python binding may read a sibling `Cargo.toml` as a dynamic version source, but the Python adapter never writes a Rust manifest. Cross-ecosystem packages keep independent version sequences by default. Add `depends-on` to the binding when a Rust release must trigger its Python release.
-
-## Dependencies and propagation
-
-The adapter reads dependencies from supported Python formats and adds workspace matches to ordering. Python manifest constraints do not currently trigger dependent releases because PEP 440 semantics cannot be replaced with Rust semver rules.
-
-Use explicit `depends-on` for bindings, generated packages, or other upper layers that must rebuild and republish.
-
-## Release channels
-
-Python versions support these named channel mappings:
-
-| Semifold channel | Python version form |
-| --- | --- |
-| `alpha` | `aN` |
-| `beta` | `bN` |
-| `rc` | `rcN` |
-| `post` | `.postN` |
-
-Other named channels cannot produce a supported Python version and fail planning. Stable releases are unaffected.
+Other channel names and SemVer build metadata (`+...`) on named channels are rejected during version planning because PEP 440 cannot represent them unambiguously.
 
 ## Publishing
 
-Registry pre-checks and publish commands come from `[resolver.python]`; the Python adapter does not execute them directly. Use `smif publish --dry-run` to validate the current version and preflight before publishing.
+Configure `[resolver.python]` with your PyPI (or private index) pre-check and build/upload commands (for example, `uv build` + `uv publish`, `python -m build` + `twine upload`, or `maturin publish`):
 
-Built-in Python discovery does not currently infer a private-package marker from project metadata; every discovered Python package is publishable by default. Set `publish = false` in the corresponding `[packages.<PackageId>]` when it should not enter the registry flow. Package-level `github-release` still controls GitHub Release behavior independently.
+```toml title=".changes/config.toml"
+[resolver.python.pre-check]
+type = "http"
+url = "https://pypi.org/pypi/{{ package.name }}/{{ package.version }}/json"
+retry = [2, 5, 15, 30]
+
+[[resolver.python.publish]]
+command = "uv"
+args = ["publish"]
+```
+
+See [Configuration reference](/docs/configuration/reference/#resolver-settings) for `prepublish`, environment variables, and custom hooks.

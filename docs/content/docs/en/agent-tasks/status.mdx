@@ -5,10 +5,10 @@ skillTask: status
 skillCommands: [status]
 ---
 
-Run `smif status` to calculate the release plan from the repository configuration and pending changesets. The result includes current and target versions, directly requested bumps, dependency or shared-version propagation, warnings, and a plan fingerprint.
+Run `smif status` to compute the workspace release plan from `.changes/config.toml` and pending changesets. The output shows current and next versions, direct changeset bumps, dependency or shared-version propagation, warnings, and a deterministic plan fingerprint.
 
-Status displays the plan without saving it or changing manifests, changelogs, configuration, or changesets. To adjust the plan, update the relevant changesets or dependency configuration and run status again.
+`smif status` never modifies local manifests, changelogs, configuration, or changesets. To adjust the plan, edit the relevant changesets or dependency settings and re-run `smif status`.
 
-`status --comment` writes the plan to a GitHub pull-request comment in the supported CI environment. Global dry run skips the comment write. A comment-write failure is reported as a warning while retaining the computed plan; other GitHub query failures can stop the command.
+In GitHub Actions on pull requests targeting `branches.base`, `smif status` posts or updates a PR preview comment by default (pass `--comment=false` to disable; ignored outside CI). Global `--dry-run` skips writing the comment. Comment write failures degrade to a warning while preserving the plan; missing CI environment variables or failed GitHub read queries stop the command.
 
 See [release status](https://semifold.noctisynth.org/docs/commands/status/) for CI requirements and diagnostics.

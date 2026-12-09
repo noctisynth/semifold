@@ -1,11 +1,11 @@
 ---
 title: 配置概览
-description: 理解 .changes/config.toml 各部分的职责，以及日常维护配置的正确流程。
+description: 了解 .changes/config.toml 的整体结构以及日常同步、通道管理与旧配置迁移方法。
 ---
 
-Semifold 把整座仓库的版本与发布规则保存在 `.changes/config.toml`。`smif init` 会创建这个文件；之后，人工维护有意制定的策略，再使用 `smif config sync` 对齐自动发现的软件包。
+Semifold 将仓库配置保存在 `.changes/config.toml`（或 `.changesets/config.toml`）中。配置仅支持 TOML 格式，所有字段统一采用 `kebab-case`（连字符命名）；`config.json` 不被支持。
 
-## 从一份小配置开始
+## 典型配置示例
 
 ```toml title=".changes/config.toml"
 [branches]
@@ -13,99 +13,58 @@ base = "main"
 release = "release"
 
 [tags]
-feat = "新增功能"
-fix = "问题修复"
+feat = "New Features"
+fix = "Bug Fixes"
+perf = "Performance Improvements"
+refactor = "Refactors"
+chore = "Chores"
 
 [packages.core]
 path = "crates/core"
 resolver = "rust"
 
-[packages.web]
-path = "packages/web"
+[packages.web-sdk]
+path = "packages/web-sdk"
 resolver = "nodejs"
+depends-on = ["core"]
 
 [resolver.rust.pre-check]
 type = "http"
 url = "https://crates.io/api/v1/crates/{{ package.name }}/{{ package.version }}"
+retry = [2, 5, 15, 30]
+
+[[resolver.rust.post-version]]
+command = "cargo"
+args = ["generate-lockfile"]
+dry-run = true
 
 [[resolver.rust.publish]]
 command = "cargo"
 args = ["publish"]
-
-[resolver.nodejs.pre-check]
-type = "http"
-url = "https://registry.npmjs.org/{{ package.name }}/{{ package.version }}"
-
-[[resolver.nodejs.publish]]
-command = "npm"
-args = ["publish", "--provenance", "--access", "public"]
 ```
 
-这份配置表达了四件事：
+## 核心配置分区
 
-1. 发布以 `main` 为基础，并在 `release` 分支准备版本变更；
-2. `core` 和 `web` 是变更集使用的稳定软件包 ID（`PackageId`）；
-3. 每个软件包选择能够理解自己清单文件的生态适配器；
-4. 每种软件生态分别定义怎样检查已有版本、怎样执行发布。
-
-`base` 与 `release` 必须使用不同分支。生成的自动化会在维护指向基础分支的 Pull Request 时强制更新发布分支，因此 Semifold 会拒绝与 `base` 相同的固定发布分支或模板渲染结果。
-
-## 配置分区
-
-| 分区 | 负责什么 |
+| 分区 | 作用 |
 | --- | --- |
-| `[branches]` | 发布工作流使用的基础分支与发布分支名称。 |
-| `[release]` | 可选的发布提交消息与 Pull Request 标题模板。 |
-| `[tags]` | 变更集允许使用的分类，以及对应的变更日志标题。 |
-| `[changelog]` | 可选的 MiniJinja 发布块和变更条目模板。 |
-| `[packages]` | 稳定软件包 ID、路径、软件生态、发布通道、显式关系和 Release 附件。 |
-| `[plugins]` | 仓库内 JavaScript 生态插件及其得到授权的能力。 |
-| `[resolver]` | 各软件生态的版本存在性检查、发布钩子和版本修改后命令。 |
+| `[branches]` | 基础分支（`base`）与独立发布分支（`release`，支持固定名称或模板）。 |
+| `[release]` | 可选的发布提交信息与发布 Pull Request 标题模板。 |
+| `[tags]` | 将变更集标签映射到 `CHANGELOG.md` 的分组标题。 |
+| `[changelog]` | 可选的工作区级变更日志区块模板与单条变更集模板。 |
+| `[packages.<id>]` | 每个受管软件包的相对路径、生态 `resolver` 及可选的 `depends-on`、`channel`、`publish`、`github-release`、`assets`。 |
+| `[resolver.<id>]` | 按生态配置的 `pre-check`、`post-version`、`prepublish` 与 `publish` 命令。 |
+| `[plugins.<id>]` | 仓库内 JavaScript 生态插件路径、可选 SHA-256 锁定与允许访问的 HTTPS 源。 |
 
-## 自动发现与发布策略由不同部分负责
+## 日常维护
 
-生态适配器或插件可以发现软件包路径、清单名称、版本和清单中的依赖关系。它不能替你决定发布分支、变更日志分类、命名发布通道、显式 `depends-on` 关系或 GitHub Release 策略。
+日常维护优先使用 `smif config` 子命令，无需重新运行 `smif init`：
 
-因此，同步配置时应先检查差异：
+- **同步工作区包变化**：运行 `smif config sync`（CI 中用 `smif config sync --check`），保留注释和手工字段。
+- **切换发布通道**：运行 `smif config channel set <channel>` 或 `smif config channel clear`。
+- **迁移旧版配置**：运行 `smif config migrate` 将旧版 `version-mode`、`snake_case` 字段或缺少 `type` 的 HTTP `pre-check` 原位升级。当普通命令无法加载旧格式 TOML 配置时，会先完整输出解析错误，再提示尝试 `smif config migrate`。
 
-```bash
-smif config sync --check
-```
+## 下一步
 
-这条命令只报告配置漂移，不写文件。确认结果后去掉 `--check`，即可加入或更新发现的软件包。只有在审查过待删除软件包后，才应加入 `--prune`。
-
-如需只同步部分软件生态，可以重复传入 `--resolver`：
-
-```bash
-smif config sync --resolver rust --resolver nodejs
-```
-
-## 检查旧配置
-
-升级 Semifold 后，先检查配置是否需要迁移：
-
-```bash
-smif config migrate --check
-```
-
-如果存在迁移，审查后执行：
-
-```bash
-smif config migrate
-```
-
-普通命令无法按当前契约读取 TOML 配置时，会先保留具体的解析或验证错误，包括可用的行列和源码片段，再建议尝试这条迁移命令。它是针对旧配置的恢复提示，并不表示任意 TOML 语法错误都能自动修复；如果迁移命令仍然报告解析错误，需要根据具体原因手工修正。JSON 配置和文件读取错误不会得到这条建议，因为迁移命令不处理它们。
-
-例如，旧的 `version-mode` 软件包字段只为迁移兼容而保留；新配置应使用 `channel`，进入命名通道时还可以使用一次性的 `channel-bump`。
-
-## 逐步加入策略
-
-第一次发布之前不需要配完所有功能。更容易理解的顺序是：
-
-1. 确认自动发现的软件包 ID 与路径；
-2. 检查清单依赖，只为清单无法表达的真实关系添加 `depends-on`；
-3. 先完成一次稳定通道发布；
-4. 按需加入命名通道、自定义变更日志模板、软件包仓库检查、附件和持续集成策略；
-5. 只有内置适配器无法理解某种软件生态时，才注册生态插件。
-
-接下来可以查看包含全部字段的[配置参考](/zh/docs/configuration/reference/)，或者阅读[插件系统概览](/zh/docs/plugins/overview/)来接入自定义软件生态。
+- [配置参考](/zh/docs/configuration/reference/)
+- [配置同步](/zh/docs/workspace/config-sync/)
+- [发布通道](/zh/docs/versioning/release-channels/)

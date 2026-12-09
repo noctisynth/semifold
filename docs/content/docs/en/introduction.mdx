@@ -1,77 +1,46 @@
 ---
 title: What is Semifold?
-description: Understand the repository problem Semifold solves and how it works across different package ecosystems.
+description: How Semifold connects packages across languages into a single version, changelog, and release workflow.
 ---
 
-Semifold manages versions and releases for a repository that contains packages from more than one ecosystem.
+A multi-language repository often ships related packages together—for example, a Rust core crate, a Node.js wrapper, and a Python binding. Each ecosystem has its own manifest format and registry, so versioning them with separate tools leads to mismatched versions, missed dependency updates, and manual publish ordering.
 
-Imagine a product repository with a Rust core library, Node.js bindings, a Python client, and a C++ component. Each ecosystem already has a good package manifest and publishing tool. The difficult part is everything between them:
+Semifold treats the entire repository as one dependency-aware workspace. Each language keeps its native manifest (`Cargo.toml`, `package.json`, `pyproject.toml`, `CMakeLists.txt`, or custom formats via plugins), while Semifold coordinates version bumps, changelogs, and release order across all of them.
 
-- deciding which packages need a new version after one change;
-- updating internal requirements when a dependency moves;
-- keeping one understandable changelog history;
-- publishing in an order that respects relationships across languages;
-- recovering when one registry succeeds and another fails.
+## The release lifecycle
 
-Semifold supplies that repository-wide layer. It does not replace Cargo, npm, Python packaging, CMake, or your registries.
+<LifecycleDiagram
+  items={[
+    'Record changesets',
+    'Review the release plan',
+    'Update versions & changelogs',
+    'Publish in dependency order',
+  ]}
+/>
 
-## One workspace graph
+1. **Initialize once**: Run `smif init` to discover packages, write `.changes/config.toml`, and optionally generate a GitHub Actions workflow.
+2. **Record changes with code**: Contributors run `smif commit` (or `smif add`) to add a small Markdown changeset file in `.changes/` naming the affected packages, bump levels (`patch`, `minor`, `major`), and a summary.
+3. **Preview before changing anything**: Run `smif status` locally—or let CI post a PR comment—to see the exact next version for every affected package, including packages pulled in by dependency propagation or shared workspace versions.
+4. **Apply versions and publish**:
+   - **Automated (recommended)**: Merge changesets to your base branch. `smif ci` opens and updates a dedicated release pull request with bumped manifests and changelogs. Merging that pull request triggers `smif ci` again to publish every unpublished version in dependency order.
+   - **Manual**: Run `smif version` to update manifests and changelogs locally, commit the changes, and run `smif publish` to publish packages in order.
 
-Every managed package becomes a node in one workspace dependency graph. A node contains:
+## Key capabilities
 
-- a stable `PackageId` used by configuration and changesets;
-- the manifest or registry name used by its ecosystem;
-- current version, path, and publishability;
-- manifest dependencies and optional explicit relationships;
-- the adapter responsible for reading and editing its manifest.
+- **Cross-ecosystem dependency graph**: Semifold reads native internal dependencies within each ecosystem and lets you declare cross-language links with `depends-on` (for example, triggering a Node.js wrapper update whenever its Rust library releases).
+- **Predictable version updates**: `smif status` and `smif version` always calculate the exact same plan. All manifest and changelog edits are validated before any file is replaced, and changesets are removed only after all edits and `post-version` hooks succeed.
+- **Release channels**: Move individual packages or the whole workspace onto named pre-release channels (`alpha`, `beta`, `rc`, etc.) with `smif config channel`, independent of changelog tags.
+- **Customizable changelogs**: Render changelogs with built-in Markdown defaults or customize them with two-stage templates while preserving release history.
+- **Recoverable publishing**: Registry pre-checks skip versions that are already published, allowing a partially failed release run to be safely retried after fixing the error.
+- **Extensible plugins**: Add unsupported or proprietary package formats using repository-local JavaScript plugins running inside a capability-restricted sandbox.
 
-This normalized graph is why a Rust package can affect a Node.js or Python package without pretending their manifests are the same.
+## What Semifold does not replace
 
-### Built-in and custom ecosystems
+Semifold coordinates versions, changelogs, release pull requests, and publish execution. Building, compiling, testing, and packaging still run through your native toolchains (`cargo`, `npm`, `bun`, `pytest`, `cmake`) and CI pipelines.
 
-Semifold includes adapters for Rust, Node.js, Python, and C++. They understand the package and workspace formats covered by their implementation and fixtures.
+## Next steps
 
-Repository-local JavaScript ecosystem plugins implement the same discovery, inspection, and edit-planning boundary, so custom packages join the same graph instead of living in a separate release script.
-
-## The work you do with Semifold
-
-### 1. Describe the repository
-
-`smif init` discovers packages and creates `.changes/config.toml`. The file gives every package a stable ID and records release policy that package manifests cannot express.
-
-As the repository changes, `smif config sync` compares current discovery with the saved configuration. It updates discovered facts without silently replacing intentional policy.
-
-### 2. Record a user-visible change
-
-A changeset is a small Markdown file that names affected package IDs, requested version bumps, changelog categories, and a summary. It travels with the code change and can be reviewed before versions move.
-
-```md
----
-native-core: "minor:feat"
-web-bindings: "patch:fix"
----
-
-Expose the new parser through the web bindings.
-```
-
-### 3. Update every affected version
-
-`smif status` shows the direct changes and additional packages affected by dependency rules. `smif version` then updates package versions, internal requirements, changelogs, and consumed changesets through the adapters responsible for each manifest.
-
-The plan is valuable because it makes the decision reviewable, but the product capability is the consistent cross-ecosystem version update it describes.
-
-### 4. Publish with ecosystem-specific rules
-
-`smif publish` orders packages by dependency, checks whether target versions already exist, and runs the configured command for each ecosystem. GitHub Release and asset work can be enabled separately.
-
-The final report distinguishes successful, skipped, failed, and not-started packages. That information lets a maintainer repair credentials or registry configuration and resume without guessing which versions already escaped.
-
-## What Semifold deliberately leaves to other tools
-
-Semifold does not build or test your packages, host a package registry, infer product policy from commit messages, or hide credentials inside plugins. Build and test commands remain in your existing tooling or explicit hooks; registry authentication remains in the execution environment.
-
-## Learn the vocabulary as you need it
-
-You do not need to memorize every internal term before starting. The [glossary](/docs/concepts/glossary/) explains `PackageId`, ecosystem adapters, changesets, release channels, registries, and plans with their practical differences.
-
-Next, [install Semifold](/docs/getting-started/installation/) and follow [your first release](/docs/getting-started/first-release/).
+- [Install Semifold](/docs/getting-started/installation/)
+- [Make your first release](/docs/getting-started/first-release/)
+- [Adopt an existing monorepo](/docs/getting-started/adopt-existing-monorepo/)
+- [Browse the glossary](/docs/concepts/glossary/)

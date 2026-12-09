@@ -1,67 +1,119 @@
 ---
-title: 命令索引与通用选项
-description: 快速查找当前 Semifold 命令、对应行为页面和全局执行选项。
+title: 命令参数参考
+description: Semifold 全部命令、全局选项、子命令参数、默认值与环境变量完整参考。
 ---
 
-```text
-smif [OPTIONS] <COMMAND>
-```
-
-`semifold` 是等价的完整命令名。本页是命令索引；逐条行为、默认交互路径和失败语义在对应命令页面中说明。运行 `smif <command> --help` 可以查看当前安装版本的参数类型、默认值、可重复性和冲突关系。
-
-## 命令
-
-| 命令 | 语法 | 详细行为 |
-| --- | --- | --- |
-| `init` | `smif init [OPTIONS]` | [初始化](/zh/docs/commands/init/) |
-| `commit`（`add`） | `smif commit [OPTIONS]` | [创建变更集](/zh/docs/commands/commit/) |
-| `config sync` | `smif config sync [OPTIONS]` | [维护配置](/zh/docs/commands/config/) |
-| `config migrate` | `smif config migrate [OPTIONS]` | [维护配置](/zh/docs/commands/config/) |
-| `config channel set` | `smif config channel set [OPTIONS] <CHANNEL>` | [维护配置](/zh/docs/commands/config/) |
-| `config channel clear` | `smif config channel clear [OPTIONS]` | [维护配置](/zh/docs/commands/config/) |
-| `status` | `smif status [OPTIONS]` | [检查版本决定](/zh/docs/commands/status/) |
-| `version` | `smif version [OPTIONS]` | [应用版本修改](/zh/docs/commands/version/) |
-| `publish` | `smif publish [OPTIONS]` | [执行发布](/zh/docs/commands/publish/) |
-| `ci` | `smif ci [OPTIONS]` | [GitHub Actions 编排](/zh/docs/commands/ci/) |
-| `mcp` | `smif mcp [OPTIONS]` | [MCP 服务器](/zh/docs/commands/mcp/) |
-| `skill list` | `smif skill [OPTIONS] list` | [Agent 任务指引](/zh/docs/commands/skill/) |
-| `skill get` | `smif skill [OPTIONS] get <TASK>` | [Agent 任务指引](/zh/docs/commands/skill/) |
-| `skill export` | `smif skill [OPTIONS] export --output <DIR>` | [Agent 任务指引](/zh/docs/commands/skill/) |
+`smif` 与 `semifold` 运行同一个 CLI。随时可执行 `smif <command> --help` 查看已安装版本的精确帮助信息。
 
 ## 全局选项
 
-| 选项 | 含义 |
+全局选项可放在子命令之前或之后：
+
+| 选项 | 说明 |
 | --- | --- |
-| `--dry-run` | 为所有命令启用预演。不会修改 Semifold 管理的文件、registry 或 Forge 资源及 Pull Request 评论；明确允许预演的配置命令仍可能执行。 |
-| `--debug` | 启用额外诊断，但不会把敏感配置变成公开输出契约。 |
-| `-h`、`--help` | 输出当前命令层级的帮助。 |
-| `-V`、`--version` | 输出可执行文件版本。 |
+| `--dry-run` | 执行规划、校验、模板渲染与只读检查，不写入 Semifold 管理的文件、不修改软件包仓库、不创建 GitHub Release、不发表 PR 评论。配置中显式标记 `dry-run = true` 的命令仍会执行。 |
+| `--debug` | 在 `stderr` 输出详细诊断日志。敏感信息（token、请求头、环境变量、完整配置）绝不会输出。 |
+| `-h`, `--help` | 显示帮助信息。 |
+| `-V`, `--version` | 显示当前安装的 Semifold 版本。 |
 
-## 命令专用选项速查
+## 通用 CLI 约定
 
-### `init`
+- **无 `--non-interactive` 开关**：仅当在交互终端中缺少必填参数时才弹出提示；传齐参数即可在关闭 stdin 的环境下直接执行；在非交互环境中缺参会立即报错并提示缺少的选项名。
+- **输出流与终端行为**：正常结果、表格与 `skill` JSON 输出到 `stdout`；动态进度、警告、错误与调试日志输出到 `stderr`。非 TTY 环境自动切换为无控制序列的纯文本输出，并遵守 `NO_COLOR` 与 `TERM=dumb`。
 
-`--target`、可重复的 `--resolvers`、`--no-resolvers`、`--force`、`--base-branch`、`--release-branch`、`--default-tags`、`--no-default-tags`、`--github-actions`、`--no-github-actions` 和 `--allow-non-root`。
+## 子命令与选项
 
-### `commit`
+### `smif init`
 
-`--name`、`--level`、可重复的 `--summary`、可重复的 `--package PACKAGE[=LEVEL]`、`--tag` 和 `--no-tag`。
+初始化 `.changes/config.toml` 与可选 GitHub Actions 工作流。
 
-### `config`
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-t`, `--target <DIR>` | `.changes` | `.changes` 或 `.changesets` |
+| `-r`, `--resolvers <ECOSYSTEM>` | 交互选择 | `rust`、`nodejs`、`python`、`cpp`（可重复）；与 `--no-resolvers` 互斥 |
+| `--no-resolvers` | `false` | 不启用任何内置生态 |
+| `-f`, `--force` | `false` | 覆盖已有配置 |
+| `--base-branch <BRANCH>` | 交互输入（`main`） | 基础合入分支 |
+| `--release-branch <BRANCH>` | 交互输入（`release`） | 发布分支，不能与 `--base-branch` 相同 |
+| `--default-tags` / `--no-default-tags` | 交互确认 | 是否生成默认 `[tags]`，互斥 |
+| `--github-actions` / `--no-github-actions` | 交互确认 | 是否生成 `.github/workflows/`，互斥 |
+| `--allow-non-root` | `false` | 允许在仓库子目录运行而不弹出确认 |
 
-- `sync`：`--check`、`--prune`、可重复的 `--resolver`；
-- `migrate`：`--check`；
-- `channel set`：位置参数 `CHANNEL`、`--bump`、可重复的 `--package` 或 `--all`、`--check`；
-- `channel clear`：可重复的 `--package` 或 `--all`、`--check`。
+### `smif commit`（别名 `smif add`）
 
-### 发布相关命令
+创建新的 Markdown 变更集文件。
 
-- `status`：`--comment`；
-- `version`：`--allow-dirty`；
-- `publish`：`--github-release`、`--allow-dirty`；
-- `ci`：没有专用选项；
-- `mcp`：`-C`、`--project-root`（别名 `--cd`）。
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-n`, `--name <NAME>` | 交互输入 | 变更集文件名（不含 `.md`） |
+| `-p`, `--package <PACKAGE[=LEVEL]>` | 交互选择 | 软件包 ID，可附 `=patch\|minor\|major`（可重复）；单包仓库自动选中 |
+| `-l`, `--level <LEVEL>` | 交互选择 | 未带 `=LEVEL` 的 `--package` 默认提升级别（`patch`、`minor`、`major`） |
+| `--tag <TAG>` | 交互选择 | 来自 `[tags]` 的变更日志标签；与 `--no-tag` 互斥 |
+| `--no-tag` | `false` | 显式省略标签 |
+| `-m`, `--summary <TEXT>` | 交互输入 | 摘要段落（可重复，按顺序以空行连接） |
 
-### `skill`
+### `smif config`
 
-`--language en|zh` 适用于整个 `skill` 子命令树。`get` 接受位置参数 `TASK`；`export` 必须提供 `--output <DIR>`。全局 `--dry-run` 阻止导出写入。所有成功的子命令都返回 JSON；`list` 和 `get` 无需仓库或项目配置。
+保格式维护 `.changes/config.toml`。
+
+- **`smif config sync`**：`--check`（与 `--prune` 互斥）、`--prune`、`--resolver <ID>`（可重复）
+- **`smif config migrate`**：`--check`
+- **`smif config channel set <CHANNEL>`**：`--package <ID>`（可重复）或 `--all`（互斥）、`--bump <preserve|patch|minor|major>`、`--check`
+- **`smif config channel clear`**：`--package <ID>`（可重复）或 `--all`（互斥）、`--check`
+
+### `smif status`
+
+根据待处理变更集预览发布计划。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-c`, `--comment` | `true` | 在 GitHub Actions 中维护 PR 评论；CI 外自动忽略 |
+
+### `smif version`
+
+应用清单与变更日志改动、执行 `post-version` 钩子并清理已应用变更集。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--allow-dirty` | `false` | 允许在工作区存在未提交改动时执行 |
+
+### `smif publish`
+
+执行发布前检查、按依赖顺序发布软件包，并在 CI 中创建 GitHub Release。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-r`, `--github-release` | `true` | 在 GitHub Actions 中创建 GitHub Release 并上传 `assets`；CI 外自动关闭 |
+| `-d`, `--allow-dirty` | `false` | 允许在工作区存在未提交改动时执行 |
+
+### `smif ci`
+
+在 GitHub Actions 的 `branches.base` 上自动维护发布 Pull Request 或执行发布。仅接受全局选项。
+
+### `smif mcp`
+
+通过 stdio 启动变更集 CRUD 的 MCP 服务。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-C`, `--project-root <DIR>`（别名 `--cd`） | 当前目录 | 目标仓库目录 |
+
+### `smif skill`
+
+在项目发现之前离线执行（无需 Git 或配置文件）。
+
+- `skill` 全局选项：`--language <en|zh>`
+- 子命令：`list`、`get <TASK>`、`export --output <DIR>`
+
+## 环境变量
+
+| 环境变量 | 使用命令 | 作用 |
+| --- | --- | --- |
+| `NO_COLOR`、`TERM` | 全部命令 | 关闭 ANSI 配色（`TERM=dumb` 同时关闭高级终端样式） |
+| `GITHUB_ACTIONS` | `status`、`version`、`publish`、`ci` | 设为 `true` 时启用 PR 评论、GitHub Release 与工作流输出 |
+| `GITHUB_TOKEN` | `status`、`version`、`publish`、`ci` | 用于 GitHub API 认证与 CI 推送发布分支 |
+| `GITHUB_REPOSITORY` | `status`、`version`、`publish`、`ci` | `owner/repo` 仓库标识 |
+| `GITHUB_REF_NAME` / `GITHUB_REF` | `ci` | 当前分支名，与 `branches.base` 对比 |
+| `GITHUB_EVENT_PATH` | `status` | GitHub Actions PR 事件载荷文件路径 |
+| `GITHUB_OUTPUT` | `version`、`publish`、`ci` | 写入 `semifold-version` / `semifold-publish` JSON 的文件路径 |
+| `GITHUB_SERVER_URL` | `status`、`version`、`publish`、`ci` | 可选 GitHub 实例地址（默认 `https://github.com`） |

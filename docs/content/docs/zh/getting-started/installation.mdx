@@ -1,134 +1,120 @@
 ---
-title: 安装 Semifold
-description: 安装最新发布的 Semifold 命令行工具，并确认 smif 命令可以使用。
+title: 安装
+description: 通过 Shell 脚本、PowerShell、npm 或 Cargo 安装 Semifold 命令行工具。
 ---
 
-安装后可以使用 `smif` 和 `semifold` 两个等价的命令名称。本文档统一使用较短的 `smif`。
+Semifold 提供独立预编译二进制（命令名 `semifold`），也通过 npm 和 crates.io 分发（同时提供 `smif` 和 `semifold` 两个命令）。本文档默认使用简写 `smif`；如果你通过独立安装脚本安装，直接运行 `semifold`（或自行设置 `alias smif=semifold`）即可，两者完全等价。
 
-除非需要复现旧环境，否则建议始终安装最新版本。安装脚本会查询 GitHub Releases，并选择标签符合 `semifold-vX.Y.Z` 的最新已发布稳定二进制 Release。脚本不会使用仓库级 `latest` 指针，因为它可能指向 Semifold monorepo 中的其他软件包。
+## 安装命令行工具
 
-## 推荐方式：安装脚本
+<Tabs groupId="install-method" items={['macOS / Linux', 'Windows (PowerShell)', 'npm', 'Cargo']} persist>
+  <Tab value="macOS / Linux">
+    下载匹配当前系统的最新稳定版二进制到 `~/.local/bin/semifold`：
 
-<Tabs items={['macOS / Linux', 'Windows PowerShell']}>
-  <Tab>
+    ```bash
+    curl -fsSL https://semifold.noctisynth.org/install/install.sh | sh
+    ```
 
-```bash
-curl -L https://semifold.noctisynth.org/install/install.sh | sh
-```
+    指定版本或自定义安装目录：
 
-脚本默认安装到 `$HOME/.local/bin`。如果这个目录尚未加入 `PATH`，请在 shell 配置中添加它。
+    ```bash
+    curl -fsSL https://semifold.noctisynth.org/install/install.sh | sh -s -- 0.3.5
+    curl -fsSL https://semifold.noctisynth.org/install/install.sh | sh -s -- --dir "$HOME/bin" 0.3.5
+    ```
 
+    确认 `~/.local/bin`（或自定义目录）已在 `PATH` 中，然后验证：
+
+    ```bash
+    semifold --version
+    ```
   </Tab>
-  <Tab>
 
-```powershell
-irm https://semifold.noctisynth.org/install/install.ps1 | iex
-```
+  <Tab value="Windows (PowerShell)">
+    下载最新稳定版 Windows 二进制到 `$HOME\.local\bin\semifold.exe`：
 
-脚本默认安装到 `%USERPROFILE%\.local\bin`。如有需要，请把该目录加入 `PATH`。
+    ```powershell
+    irm https://semifold.noctisynth.org/install/install.ps1 | iex
+    ```
 
+    指定版本或自定义安装目录：
+
+    ```powershell
+    $installer = Join-Path $env:TEMP 'semifold-install.ps1'
+    irm https://semifold.noctisynth.org/install/install.ps1 -OutFile $installer
+    & $installer -Version 0.3.5 -InstallDir "$HOME\bin"
+    ```
+
+    将安装目录加入用户 `PATH`，重新打开终端后验证：
+
+    ```powershell
+    semifold --version
+    ```
   </Tab>
-</Tabs>
 
-如需修改安装目录，可以向下载后的脚本传入参数：
+  <Tab value="npm">
+    需要 Node.js 20 或更高版本。会自动安装匹配 macOS、Windows 或 glibc Linux（`x64`/`arm64`）的原生二进制，并同时注册 `smif` 和 `semifold`：
 
-<Tabs items={['macOS / Linux', 'Windows PowerShell']}>
-  <Tab>
+    ```bash
+    npm install --global @semifold/cli
+    ```
 
-```bash
-curl -L https://semifold.noctisynth.org/install/install.sh | \
-  sh -s -- --install-dir "$HOME/bin"
-```
+    验证安装：
 
+    ```bash
+    smif --version
+    ```
   </Tab>
-  <Tab>
 
-```powershell
-& ([scriptblock]::Create((irm https://semifold.noctisynth.org/install/install.ps1))) `
-  -InstallDir "$HOME\bin"
-```
+  <Tab value="Cargo">
+    从源码编译安装，同时注册 `smif` 和 `semifold`：
 
-  </Tab>
-</Tabs>
+    ```bash
+    cargo install semifold
+    ```
 
-## 安装指定版本
+    验证安装：
 
-只有需要复现特定环境时才需要传入版本。`0.3.1` 和 `v0.3.1` 都会解析到 GitHub Release `semifold-v0.3.1`：
-
-<Tabs items={['macOS / Linux', 'Windows PowerShell']}>
-  <Tab>
-
-```bash
-curl -L https://semifold.noctisynth.org/install/install.sh | \
-  sh -s -- 0.3.1
-```
-
-  </Tab>
-  <Tab>
-
-```powershell
-& ([scriptblock]::Create((irm https://semifold.noctisynth.org/install/install.ps1))) `
-  -Version 0.3.1
-```
-
-  </Tab>
-</Tabs>
-
-默认安装不会选择预发布版本；如确实需要，请显式传入完整的预发布版本号。
-
-## 通过软件包管理器安装
-
-也可以选择当前环境已经信任的软件包仓库：
-
-<Tabs items={['Cargo', 'npm', 'PyPI']}>
-  <Tab>
-
-```bash
-cargo install semifold
-```
-
-从源码编译时请使用较新的稳定版 Rust 工具链；预编译 CLI 和 npm 包不要求安装 Rust。在 Windows 上安装本仓库的 Bun workspace 或生成 N-API 产物时，请使用 NTFS 等支持目录链接和硬链接的文件系统；这些工具无法在 exFAT 上创建所需链接。这不影响预编译 Semifold CLI 访问 exFAT 上的共享仓库。
-
-  </Tab>
-  <Tab>
-
-```bash
-npm install --global @semifold/cli
-```
-
-  </Tab>
-  <Tab>
-
-```bash
-pipx install semifold
-```
-
+    ```bash
+    smif --version
+    ```
   </Tab>
 </Tabs>
 
-npm 包要求 Node.js 20 或更高版本，并会在安装时选择 macOS、Windows 或基于 glibc 的 Linux 所对应的 x64/arm64 N-API binding。该包暂不支持 Linux musl 发行版，请在这些环境中使用安装脚本或 Cargo。
+<Callout type="info">
+  如需安装预发布版本，可显式传入完整版本号（例如脚本传入 `0.3.0-rc.6`、npm 安装 `@semifold/cli@0.3.0-rc.6` 或 `cargo install semifold --version 0.3.0-rc.6`）。
+</Callout>
 
-## 验证命令
+## 为 AI 编码 Agent 安装 Skill
 
-修改 `PATH` 后请打开一个新 shell，再运行：
+如果你在终端中使用 AI 编码 Agent，可以顺带导出 Semifold Skill，让 Agent 离线读取与当前 CLI 版本匹配的任务指南：
 
 ```bash
-smif --version
+smif skill export --output ~/.agents/skills/semifold
 ```
 
-命令输出已安装的 Semifold 版本且没有报错，就表示安装成功。
+也可以通过 `skills` 安装：
 
-现在可以继续[完成第一次发布](/zh/docs/getting-started/first-release/)，也可以先阅读[Semifold 管理什么](/zh/docs/introduction/)。
-
-## Git 仓库与共享盘
-
-Semifold 使用内嵌的 Rust `gix` 库完成本地仓库发现、状态检查、历史查询和发布提交。这些操作不要求安装 Git 可执行文件。所有权检查仍然启用：共享仓库需要在受保护的系统或全局 Git 配置中显式授权，例如：
-
-```ini
-[safe]
-    directory = E:/Projects/*
+```bash
+npx skills add noctisynth/semifold --skill semifold
 ```
 
-Linux 请使用挂载路径，例如 `/shared/projects/*`。同时支持精确仓库路径、`*` 和用于重置先前信任列表的空配置项。仓库不能通过自身的局部配置为自己授予信任。gix 的目录前缀规则也包含前缀目录自身的仓库，因此应把配置根目录限定在可信仓库范围内。Semifold 不修改用户的全局 Git 配置。
+更多接入方式（含 MCP 服务与纯 Markdown 文档）见 [在 Agent 中使用 Semifold](/zh/docs/agents/)。
 
-`smif ci` 的远程 push 仍使用 libgit2。仅配置目录通配规则时，push 预检仍可能拒绝本地 gix 操作可以访问的共享仓库；该检查会在修改发布文件或引用之前执行。普通 `status`、`version`、`publish` 和 MCP 操作不使用此 push 适配器。工作流边界见[持续集成](/zh/docs/commands/ci/)。配置中的发布命令、凭据 helper 和属性过滤器仍可能需要各自的外部工具。
+## Git 仓库所有权校验
+
+Semifold 打开仓库时会严格遵守 Git 的 `safe.directory` 规则。如果在容器、CI 环境或共享磁盘上运行，且目录所有者与当前用户不同，请将仓库或其父目录加入信任列表：
+
+```bash
+git config --global --add safe.directory /path/to/repo
+# 或信任某个工作区父目录下的全部仓库：
+git config --global --add safe.directory /path/to/workspaces/*
+```
+
+<Callout type="warn">
+  在执行 `smif ci` 推送发布分支的环境中，如果工作区所有者与运行用户不同，请配置精确的仓库路径而非 `/*` 通配符。
+</Callout>
+
+## 下一步
+
+- [完成第一次发布](/zh/docs/getting-started/first-release/)
+- [接入已有单仓库](/zh/docs/getting-started/adopt-existing-monorepo/)

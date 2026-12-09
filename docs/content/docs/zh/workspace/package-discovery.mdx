@@ -1,82 +1,54 @@
 ---
 title: 软件包发现
-description: 理解 Semifold 如何从不同清单建立统一工作区，以及配置中的稳定软件包身份从哪里来。
+description: 了解 Semifold 如何跨生态扫描清单文件、分配软件包 ID 以及处理同名冲突。
 ---
 
-Semifold 先让每个软件生态适配器发现自己的软件包，再把结果合并成一张工作区图。后续的变更集校验、版本联动、文件修改和发布顺序都以这张图为基础。
+Semifold 直接从原生清单文件发现软件包，并登记在 `.changes/config.toml` 的 `[packages]` 下。`smif init` 与 `smif config sync` 使用完全相同的发现规则。
 
-## 发现结果包含什么
+## 支持的软件包来源
 
-每个被发现的软件包至少提供：
-
-- 清单中的名称和当前版本；
-- 所属软件生态与仓库相对路径；
-- 是否可以发布到外部软件包仓库；
-- 能够从清单中识别的内部依赖。
-
-`smif init` 用发现结果生成初始 `[packages]`；`smif config sync` 则把已有配置与最新发现结果比较。适配器不会决定全局版本，也不会直接写文件、执行发布命令或访问 GitHub。
-
-发现结果中的发布资格是缺省值。软件包配置可以用可选的 `publish = true` 或 `publish = false` 覆盖它；省略时继续采用 Rust、Node.js 或插件从清单推导的标识。这个覆盖只控制 Semifold 的软件包仓库流程，不修改清单文件。
-
-## 内置发现范围
-
-| 软件生态 | 主要清单或版本来源 | 发现入口 | 详细规则 |
+| 生态（`resolver`） | 扫描的清单文件 | 默认可发布判断 | 命名发布通道 |
 | --- | --- | --- | --- |
-| Rust | `Cargo.toml` | 单软件包或 Cargo workspace members | [Rust 工作区](/zh/docs/workspace/rust/) |
-| Node.js | `package.json` | 根软件包、`workspaces` 或 `pnpm-workspace.yaml` | [Node.js 工作区](/zh/docs/workspace/nodejs/) |
-| Python | `pyproject.toml`、`setup.cfg` 或源码版本文件 | 根目录以及 `packages/*`、`libs/*`、`apps/*` | [Python 工作区](/zh/docs/workspace/python/) |
-| C++ | 带 `project(... VERSION ...)` 的 `CMakeLists.txt` | 根项目和可静态跟随的 `add_subdirectory(...)` | [C++ 工作区](/zh/docs/workspace/cpp/) |
+| `rust` | `Cargo.toml`（单包与 Cargo workspace） | 尊重 `publish = false` | 标准 SemVer |
+| `nodejs` | `package.json`（单包、npm 与 pnpm workspace） | 尊重 `"private": true` | 标准 SemVer |
+| `python` | `pyproject.toml`、`setup.cfg` 及配置的版本源码文件 | 默认可发布 | PEP 440（`alpha`、`beta`、`rc`、`post`） |
+| `cpp` | `CMakeLists.txt`（可选同步 `vcpkg.json`） | 默认可发布 | 仅支持稳定版 |
+| 自定义插件 ID | 由 `[plugins.<id>]` 定义 | 由插件声明 | 严格 SemVer |
 
-这张表只帮助选择入口。各生态页面会分别说明动态版本、私有软件包、依赖类别和静态分析限制。
+任意软件包都可以通过 `.changes/config.toml` 中的 `publish = true` 或 `publish = false` 覆盖默认的可发布判断。
 
-## `PackageId` 与清单名称
+## 软件包 ID 与清单包名
 
-配置表名是稳定的软件包 ID（`PackageId`）：
+`[packages.<id>]` 的键名是整个仓库内唯一的**软件包 ID**：
 
-```toml
+```toml title=".changes/config.toml"
 [packages.rust-core]
 path = "crates/core"
 resolver = "rust"
-```
 
-清单名称是 Cargo、npm、PyPI 或 CMake 使用的原生名称；发现时它只是默认 ID 的建议。配置一旦建立，Semifold 使用 `rust-core` 识别这一个软件包，即使清单名称或目录以后变化。
-
-一份配置中的 `PackageId` 必须全局唯一。同一生态内的清单名称也必须唯一，否则 Semifold 无法判断清单依赖指向哪个软件包。不同生态可以使用相同清单名称；首次运行 `smif init` 时，Semifold 会为这些软件包自动添加软件生态前缀。例如，Rust 和 Node.js 中都名为 `shared` 的软件包会分别写成 `rust-shared` 和 `nodejs-shared`：
-
-```toml
-[packages.rust-shared]
-path = "crates/shared"
-resolver = "rust"
-
-[packages.nodejs-shared]
-path = "packages/shared"
+[packages.nodejs-core]
+path = "packages/core"
 resolver = "nodejs"
 ```
 
-没有同名冲突的软件包仍直接使用清单名称。如果带前缀的 ID 已被其他软件包占用，初始化会按稳定的发现顺序追加数字后缀，例如 `rust-shared-2`、`rust-shared-3`。同一生态内的重复清单名称仍会报告 `DuplicatePackageId`，因为自动改名无法消除清单依赖的歧义。
+- **同一生态内**：原生清单包名必须唯一；若同一生态存在两个同名包，无法无歧义解析依赖，加载时会直接报错。
+- **跨生态之间**：允许不同生态使用相同清单包名（如上例中的 `core`）。首次 `smif init` 会自动加上生态前缀（`rust-core`、`nodejs-core`），必要时追加 `-2`、`-3` 保证全局唯一。
+- **稳定引用**：变更集、`depends-on`、命令行 `--package` 与工作流输出始终使用配置的软件包 ID。
 
-自动添加前缀只发生在首次生成配置时。已有配置会按“软件生态 + 路径”保留稳定 ID，`config sync` 不会重命名已有软件包；如果后续同时发现多个尚未配置的跨生态同名软件包，`config sync` 仍会报告冲突，等待维护者明确选择 ID。
+## 发现结果如何同步到配置
 
-Semifold 不会因为两个生态的软件包同名就推断依赖。跨生态关系必须使用 [`depends-on`](/zh/docs/workspace/dependencies/) 显式引用稳定 ID。
+- **`smif init`**：扫描所选生态并生成初始 `[packages]` 列表。
+- **`smif config sync`**：将磁盘上的实际软件包与 `.changes/config.toml` 对比：
+  - 若软件包的 `(resolver, path)` 不变且清单包名改为一个全局唯一的默认 ID，`config sync` 会重命名对应的 `[packages.<id>]` 键，并保留其所有自定义字段与注释。
+  - 若默认 ID 与其他生态同名冲突，则保留你已配置的软件包 ID。
+  - 新增软件包若与已有软件包 ID 冲突，会报告冲突并停止写入，不会静默覆盖。
 
-## 插件定义的软件生态
+完整匹配与冲突规则见 [配置同步](/zh/docs/workspace/config-sync/)。
 
-内置适配器不是封闭清单。JavaScript 插件可以实现与内置生态相同的三个工作区操作：
+## 各生态指南
 
-1. 发现软件包；
-2. 读取一个已配置软件包的当前事实；
-3. 为目标版本返回候选文件修改。
-
-插件返回的数据仍会进入同一张工作区图，并接受相同的身份、未知依赖、依赖环和文件修改校验。插件不能直接发布软件包；实际的软件包仓库检查和命令继续由 `[resolver.<ecosystem-id>]` 配置负责。参见[插件概览](/zh/docs/plugins/overview/)。
-
-## 发现失败意味着什么
-
-以下问题会阻止工作区加载，而不是被静默忽略：
-
-- 已配置路径离开项目根目录或不再包含预期清单；
-- 同一生态出现无法区分的重复清单名称；
-- 配置中的 `depends-on` 引用了未知 `PackageId`；
-- 内部依赖形成环；
-- 清单存在，但名称、显式版本或结构无效。
-
-修正清单或配置后重新运行 `smif config sync --check`。如果问题来自某种生态的发现边界，请根据对应页面判断是调整仓库结构、显式配置关系，还是编写插件。
+- [Rust](/zh/docs/workspace/rust/)
+- [Node.js](/zh/docs/workspace/nodejs/)
+- [Python](/zh/docs/workspace/python/)
+- [C++](/zh/docs/workspace/cpp/)
+- [生态插件](/zh/docs/plugins/overview/)

@@ -1,71 +1,58 @@
 ---
-title: Python 工作区
-description: pyproject.toml、setup.cfg、动态版本来源、发现目录和发布通道限制。
+title: Python
+description: Python 的 PEP 621、Poetry、Hatch 与 setup.cfg 发现、PEP 440 通道编码及发布配置。
 ---
 
-Python 内置适配器优先读取 `pyproject.toml`，在没有可用项目元数据时回退到 `setup.cfg`。它同时处理静态版本和常见动态版本布局。
+Semifold 支持基于 PEP 621（`pyproject.toml`）、Poetry、Hatch 与 `setup.cfg` 的 Python 软件包。
 
-## 软件包发现
+## 发现与支持的清单格式
 
-Semifold 检查项目根目录，以及这些一层目录中的直接子目录：
+Semifold 会扫描仓库根目录及常见单仓库目录（`packages/*`、`libs/*`、`python/*`、`bindings/*`）中的 Python 清单：
 
-- `packages/*`；
-- `libs/*`；
-- `apps/*`。
+- **PEP 621**：`pyproject.toml` 中的 `[project]`
+- **Poetry**：`pyproject.toml` 中的 `[tool.poetry]`
+- **Hatch**：通过 `[tool.hatch.version].path` 指向包含 `__version__ = "..."` 的源码模块
+- **`setup.cfg`**：`[metadata]` 下的 `name` 与 `version`（支持 `attr:` 引用 Python 模块）
 
-目录中存在 `pyproject.toml` 或 `setup.cfg` 时才会尝试解析。更深的任意递归目录、工具专有 workspace 声明或运行时生成的项目不会自动发现；这类布局可以调整配置结构或使用插件。
+Python 生态没有通用的原生私有标记，因此发现的包默认视为可发布；内部工具包可在 `.changes/config.toml` 中设置 `publish = false`。
 
-支持的项目元数据包括：
+### 动态版本
 
-- PEP 621 `[project]`；
-- Poetry `[tool.poetry]`；
-- `setup.cfg` 中的 package metadata。
+- **Hatch / `setup.cfg` 源码版本**：Semifold 会读取并更新对应 `.py` 文件中的 `__version__`。
+- **读取 `Cargo.toml` 的动态版本**（如 Maturin 项目）：Python 解析器只读取 `Cargo.toml` 获取版本，绝不会改写 `Cargo.toml`；需要联动发布时请将 Rust crate 纳入 `resolver = "rust"` 并用 `depends-on` 关联。
+- 若发现阶段暂时无法解析动态版本，Semifold 会给出警告并暂以 `0.0.0` 占位，请在运行 `smif version` 前修复版本来源。
 
-## 动态版本
+## 内部依赖
 
-当 PEP 621 声明 `dynamic = ["version"]`，适配器会尝试当前支持的明确来源：
+- `pyproject.toml` 与 `setup.cfg` 中声明的内部依赖参与发布排序。
+- Python 原生清单依赖不会自动触发版本传播；需要联动升级时请在 `.changes/config.toml` 中显式配置 `depends-on`。
 
-- 常见 package `__init__.py` 中的静态 `__version__`；
-- `__version__.py`；
-- `src/...` 布局中的对应文件；
-- 同一目录 `Cargo.toml` 的版本，用于常见 maturin/PyO3 项目；
-- Hatch 的 `version.path`。
+## 发布通道（PEP 440 编码）
 
-只有能够静态定位和解析的来源才能安全写入。动态版本暂时无法读取时，当前实现会告警并用 `0.0.0` 参与发现；在真正创建版本修改前，应先确认来源属于上面的支持范围，避免把占位版本当作仓库事实。
+Semifold 在 SemVer 与 PEP 440 之间双向映射以下四种命名发布通道：
 
-## 版本写入
+| 通道 | Semifold 过渡版本 | 写入 Python 清单（PEP 440） |
+| --- | --- | --- |
+| `alpha` | `1.2.0-alpha.0` | `1.2.0a0` |
+| `beta` | `1.2.0-beta.1` | `1.2.0b1` |
+| `rc` | `1.2.0-rc.2` | `1.2.0rc2` |
+| `post` | `1.2.0-post.1` | `1.2.0.post1` |
 
-根据发现的来源，Semifold 可以修改：
+其他通道名称以及命名通道上的构建元数据（`+...`）无法在 PEP 440 中无歧义表示，规划阶段会直接报错。
 
-- PEP 621 `project.version`；
-- Poetry `version`；
-- `setup.cfg` 的版本字段；
-- 静态 `__version__`；
-- Hatch `version.path` 指向的文件。
+## 发布配置
 
-Python binding 可以从同目录 `Cargo.toml` 读取动态版本，但 Python 适配器不会写 Rust 清单。跨生态软件包默认保持各自的版本序列；需要 Rust 变化触发 Python binding 发布时，在 binding 上配置 `depends-on`。
+按项目工具链（如 `uv build` + `uv publish`、`python -m build` + `twine upload` 或 `maturin publish`）配置 `[resolver.python]`：
 
-## 依赖与传播
+```toml title=".changes/config.toml"
+[resolver.python.pre-check]
+type = "http"
+url = "https://pypi.org/pypi/{{ package.name }}/{{ package.version }}/json"
+retry = [2, 5, 15, 30]
 
-适配器会读取支持格式中的 Python 依赖并把工作区内部匹配加入排序。当前不会使用 Python 清单约束自动触发依赖方发布，因为 PEP 440 语义不能由 Rust semver 规则替代。
+[[resolver.python.publish]]
+command = "uv"
+args = ["publish"]
+```
 
-发布绑定、生成包或需要重新构建的上层软件包时，使用显式 `depends-on` 表达传播意图。
-
-## 发布通道
-
-Python 版本只支持这些命名通道映射：
-
-| Semifold 通道 | Python 版本形式 |
-| --- | --- |
-| `alpha` | `aN` |
-| `beta` | `bN` |
-| `rc` | `rcN` |
-| `post` | `.postN` |
-
-其他命名通道无法生成受支持的 Python 版本，规划会失败。稳定版本不受此限制。
-
-## 发布
-
-实际的软件包仓库检查与发布命令来自 `[resolver.python]`，不由 Python 适配器直接执行。发布前先用 `smif publish --dry-run` 验证当前版本和预检。
-
-当前内置 Python 发现不会从项目元数据推断“私有软件包”，发现的软件包缺省都会被视为可发布。不需要进入软件包仓库流程时，在对应 `[packages.<PackageId>]` 中显式设置 `publish = false`。GitHub Release 是否创建仍由软件包级 `github-release` 策略独立控制。
+`prepublish`、环境变量与自定义钩子见 [配置参考](/zh/docs/configuration/reference/#resolver-配置)。

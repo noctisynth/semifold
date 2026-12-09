@@ -1,16 +1,18 @@
 ---
 title: 准备与验证任务
-description: 读取项目设置、确认操作影响并验证结果。
+description: 读取项目配置、确认操作副作用并验证执行结果。
 skillTask: shared
 skillCommands: []
 ---
 
-使用提供本指南的已安装 `smif` 或 `semifold` 可执行文件，通过相关命令的 `--help` 查询精确参数。升级或切换可执行文件后重新读取指南。
+使用返回本指南的同一个 `smif`（或 `semifold`）可执行文件执行命令。需要核对精确参数时运行 `smif <command> --help`；切换可执行文件或升级版本后请重新获取指南。
 
-读取仓库规则、Git diff、变更集配置和发布工作流。默认配置位于 `.changes/config.toml`。package 参数使用 `[packages]` 中的键名，tag 使用配置中的标签名称。
+操作前先检查仓库规范、Git 状态以及 `.changes/config.toml`（或 `.changesets/config.toml`）。软件包参数始终使用 `[packages]` 中的键名，标签参数使用 `[tags]` 中的键名。
 
-按仓库发布工作流和任务范围执行。预览 version 或 publish 前，检查 hook 和配置命令。`--dry-run` 跳过 Semifold 管理的修改；明确允许 dry run 的配置命令仍可执行。发布预检可能访问软件包仓库并运行配置的 pre-check。
+Semifold 不提供 `--non-interactive` 开关：传齐全部必填参数即可直接执行，不会等待 stdin。全局 `--debug` 向 stderr 输出诊断日志，不会暴露凭据或敏感配置。
 
-修改后检查 Git diff，并运行仓库相关检查，报告受影响的包和执行结果。操作失败时，根据报告的失败阶段和部分结果，选择任务指南中的恢复步骤。
+改动前优先预览。全局 `--dry-run` 会跳过 Semifold 管理的文件写入、软件包仓库修改、GitHub Release 与 PR 评论，但配置中显式标注 `dry-run = true` 的命令和只读发布前检查仍会运行。
 
-更多命令细节见[命令参考](https://semifold.noctisynth.org/zh/docs/commands/reference/)或[文档索引](https://semifold.noctisynth.org/zh/llms.txt)。
+完成变更后检查 `git diff` 并运行仓库相关检查，清晰汇报受影响的软件包与当前状态。若命令失败，先查看报错阶段与部分结果，再按任务指南恢复。
+
+更多细节见 [命令参数参考](https://semifold.noctisynth.org/zh/docs/commands/reference/) 或 [中文文档索引](https://semifold.noctisynth.org/zh/llms.txt)。

@@ -1,65 +1,38 @@
 ---
-title: 持续集成
-description: 用一条命令执行生成的 GitHub Actions 发布拉取请求或发布分支行为。
+title: 持续集成（ci）
+description: 在 GitHub Actions 的 branches.base 上使用 smif ci 自动维护发布 Pull Request 与执行发布。
 ---
 
-在 `smif init` 中选择 GitHub Actions 的仓库，推荐使用 `smif ci` 作为发布入口。它拒绝在 GitHub Actions 之外运行，并跳过配置基础分支以外的分支。
+`smif ci` 用于在 GitHub Actions 中执行完整的自动发布流程。它没有专属子命令参数（仍支持全局 `--dry-run` 与 `--debug`）。
 
 ```bash
 smif ci
 ```
 
-## 存在变更集时
+## 在 `branches.base` 上的执行逻辑
 
-在基础分支上，`ci` 计算版本修改，渲染配置的发布分支、提交消息与 Pull Request 标题，应用版本文件，强制更新发布分支，再创建或刷新返回基础分支的拉取请求。提交消息与 Pull Request 标题都默认使用 `chore(release): bump versions`；也可以在 `[release]` 中使用与分支模板相同的严格 `release.*` 上下文定制。
+在非 `branches.base` 分支上运行时，`smif ci` 直接跳过并以 `0` 退出。
 
-渲染后的发布分支必须与基础分支不同。Semifold 会在应用版本文件或修改 Git ref 前检查这项约束；把基础分支用作发布分支会直接失败，不会被解释为 trunk release 工作流。
+在 `branches.base` 上运行时：
 
-因此，贡献者只需要把变更集与代码一起提交并合入。维护者在自动创建的发布拉取请求中审查版本和变更日志。
+- **存在待处理变更集**：
+  1. 校验渲染后的 `branches.release` 与 `branches.base` 不同，并在改动文件前确认仓库存在可用的 `origin` 远端。
+  2. 更新清单与变更日志、执行 `post-version` 钩子并删除已应用的变更集。
+  3. 写入 `semifold-version` 工作流输出（在 PR 网络操作之前写出，确保即使 PR API 失败，下游 `always()` 任务仍可读取版本信息）。
+  4. 使用机器人身份提交改动（不改写仓库原有的 `user.name` 与 `user.email`），强制推送 `branches.release`，并创建或更新合入 `branches.base` 的发布 Pull Request（超过 65,536 字节时自动切换为版本摘要）。
+- **无待处理变更集**：
+  1. 按依赖顺序运行完整的 `smif publish` 流程（默认启用 GitHub Release）。
+  2. 写入 `semifold-publish` 工作流输出。
 
-发布拉取请求正文通常包含各软件包的变更日志。如果正文超过保守的 65,536 UTF-8 字节预算，Semifold 会改用软件包版本摘要，并提示审查者到拉取请求的 **Files changed** 页面查看完整变更日志。摘要按软件包 ID 排序，只保留预算内的完整软件包条目，变更日志文件仍保留完整内容。创建和更新拉取请求均执行此保护，无需额外配置。
+## 所需环境与权限
 
-## 不再存在变更集时
+- **仓库权限**：在 **Settings → Actions → General → Workflow permissions** 选择 **Read and write permissions**，并勾选 **Allow GitHub Actions to create and approve pull requests**。
+- **环境变量**：`GITHUB_ACTIONS=true`、`GITHUB_TOKEN`、`GITHUB_REPOSITORY`、`GITHUB_REF_NAME`（或 `GITHUB_REF`），以及用于输出的 `GITHUB_OUTPUT` 与软件包仓库凭据（如 `CARGO_REGISTRY_TOKEN`、`NODE_AUTH_TOKEN`）；使用 GitHub Enterprise Server 时可设置 `GITHUB_SERVER_URL`。
 
-发布拉取请求合入后，下一次基础分支运行发现没有待处理变更集，于是调用发布操作，并启用 GitHub Release 处理。软件包会先接受检查，再按依赖关系发布。
+## Git 环境要求
 
-<LifecycleDiagram
-  items={[
-    '代码与变更集进入基础分支',
-    '自动维护发布拉取请求',
-    '发布拉取请求合入基础分支',
-    '按依赖关系发布软件包',
-  ]}
-/>
+- 运行环境无需安装系统 `git` 命令。
+- 检出的仓库需具备干净、非稀疏、无冲突的索引以及 `origin` 远端（`actions/checkout` 建议设置 `fetch-depth: 0`，以便读取变更日志提交历史）。
+- 如果容器内运行用户与工作区目录所有者不一致，请为远程推送配置精确路径的 `safe.directory`（`git config --global --add safe.directory /path/to/repo`），不要仅依赖 `/*` 通配符。
 
-## 环境与输出
-
-命令使用 `GITHUB_ACTIONS`、`GITHUB_REF_NAME`、`GITHUB_REPOSITORY` 和 `GITHUB_TOKEN`。生成的工作流使用稳定 step ID `semifold`；该 step 实际运行的分支会写出 `semifold-version` 或 `semifold-publish` output key。所在 job 再把它们映射成 `version` 和 `publish`：
-
-```yaml
-jobs:
-  release:
-    outputs:
-      version: ${{ steps.semifold.outputs['semifold-version'] }}
-      publish: ${{ steps.semifold.outputs['semifold-publish'] }}
-    steps:
-      - id: semifold
-        run: smif ci
-```
-
-后续 job 使用 `needs.release.outputs.version` 或 `needs.release.outputs.publish`；本次没有运行的分支对应空字符串。发布部分失败时，Semifold 会先尽力写出包含恢复状态的 publish JSON，再返回非零状态。
-
-`--dry-run` 会准备相应分支行为，但不会推送分支、创建拉取请求或发布。配置权限时应以生成的工作流为受支持基线，不要从一段缺少权限说明的最小示例重新拼装。
-
-
-## GitHub 错误诊断
-
-GitHub 操作失败时会显示失败操作、HTTP 状态、API 消息，以及可用的校验详情和文档链接。客户端错误保留底层错误链。这些信息无需开启 `--debug`，GitHub token 会被遮蔽。403 会按操作提供权限检查提示，但不会将原因一律断定为权限不足。
-
-发布 PR 的查询、创建、更新或分支推送失败会终止命令。`ci` 进入发布流程时，使用与 `publish` 相同的 Release 和附件诊断。
-
-## 本地 Git 与推送兼容性
-
-本地操作使用 gix，包括暂存和创建发布提交。发布分支从当前 HEAD 开始；Semifold 只切换 HEAD 引用，不重复检出同一棵 tree，从而保留刚生成的版本文件。提交和 reflog 使用显式机器人身份，不再覆盖仓库的 `user.name` 或 `user.email` 配置。存在冲突或稀疏 index 时，会在暂存前拒绝操作。
-
-只有远程 push 使用 libgit2，沿用既有 `origin` 和 token 认证。变更集需要生成发布 PR 时，Semifold 会先检查 push 适配器能否打开仓库并找到 `origin`，再应用发布文件。这是本地预检，不检查网络或凭据；libgit2 的目录通配所有权限制仍适用于此路径。跳过的分支、模拟运行以及无变更集的发布路径不打开 push 适配器。`smif publish` 不推送 Git 分支。
+GitHub API 失败会使任务返回非零并输出完整诊断——详见 [GitHub Actions 集成](/zh/docs/automation/github-actions/) 与 [GitHub 错误诊断](/zh/docs/automation/github-actions/#5-github-错误诊断)。

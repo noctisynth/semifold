@@ -1,0 +1,77 @@
+---
+title: 发布通道
+description: 使用 smif config channel 管理 stable 与 alpha、beta、rc 等命名预发布通道。
+---
+
+Semifold 通过 `.changes/config.toml` 中软件包的可选 `channel` 字段管理发布通道。省略 `channel`（或显式设为 `channel = "stable"`）表示默认稳定通道；其他任意非空值（如 `alpha`、`beta`、`rc`、`next`、`nightly`）均代表命名预发布通道。
+
+变更日志标签（`feat`、`fix` 等）只用于分类日志，永远不会影响发布通道。
+
+## 使用 `smif config channel` 切换通道
+
+将指定软件包或整个工作区切入命名通道：
+
+```bash
+smif config channel set alpha --package core
+smif config channel set rc --all
+```
+
+切回稳定通道请使用 `clear`（`set stable` 会被拒绝）：
+
+```bash
+smif config channel clear --package core
+smif config channel clear --all
+```
+
+两条命令均会保格式修改 `.changes/config.toml`，保留注释与其他字段。在 CI 中可附加 `--check` 断言当前通道状态是否符合预期而不写入文件。
+
+## 版本号推进规则
+
+版本计算仅由当前版本、当前 `channel` 与待处理变更集决定：
+
+| 场景 | 示例 | 结果 |
+| --- | --- | --- |
+| **稳定版 → 命名通道** | `0.2.16` + `minor` 变更集，`channel = "alpha"` | `0.3.0-alpha.0` |
+| **保持同一命名通道** | `0.3.0-alpha.0` + `major` 变更集，`channel = "alpha"` | `0.3.0-alpha.1`（只递增通道序号，基准版本保持 `0.3.0`） |
+| **切换至另一命名通道** | `0.3.0-alpha.2` → `channel = "rc"` | `0.3.0-rc.0`（保留基准版本，序号归 `0`） |
+| **退出通道回到稳定版** | `0.3.0-rc.0` → `config channel clear` | `0.3.0` |
+| **无待处理变更集** | 任意通道 | 保持不变，不会自动递增 |
+
+### 用 `--bump` 指定首次进入通道的基准版本
+
+稳定版软件包首次切入命名通道时，默认由待处理变更集的最高级别决定基准版本。传入 `--bump` 可显式指定本次过渡的基准提升级别：
+
+```bash
+smif config channel set rc --package core --bump preserve
+```
+
+| 取值 | 从 `0.2.0` 进入 `rc` 后的结果 |
+| --- | --- |
+| `preserve` | `0.2.0-rc.0` |
+| `patch` | `0.2.1-rc.0` |
+| `minor` | `0.3.0-rc.0` |
+| `major` | `1.0.0-rc.0` |
+
+该参数会在实际切换通道的软件包下写入一次性 `channel-bump` 字段，并在下一次 `smif version` 成功完成文件写入与全部 `post-version` 命令后自动清除（预演或失败时保留）。执行 `config channel clear` 也会一并清理未生效的 `channel-bump`。
+
+## 各生态版本格式编码
+
+| 生态 | 命名通道编码 | 说明 |
+| --- | --- | --- |
+| **Rust 与 Node.js** | 标准 SemVer（`1.2.0-alpha.0`、`1.2.0-rc.1`） | 支持任意合法 SemVer 预发布标识 |
+| **Python（PEP 440）** | `alpha.N → aN`、`beta.N → bN`、`rc.N → rcN`、`post.N → .postN` | 例如 `1.2.0-alpha.0` 写入 `1.2.0a0`；其他通道名会在规划时报错 |
+| **C++（CMake）** | 不支持 | CMake `project(VERSION)` 仅接受纯数字版本 |
+| **插件生态** | 标准 SemVer | 严格遵循 SemVer 文本 |
+
+## Node.js npm dist-tag 提醒
+
+`npm publish` 未传入 `--tag` 时默认把版本标为 `latest`。当 `smif config channel set` 涉及 Node.js 软件包、且 `[resolver.nodejs.publish]` 中的 `npm publish` 未显式携带 `--tag` 时，Semifold 会发出提醒，建议发布前配置对应的 dist-tag（如 `--tag next` 或 `--tag rc`）。由于 `[resolver.nodejs]` 可能被其他仍处于 `stable` 的包共享，Semifold 不会自动改写该命令。
+
+## Rust 共享工作区版本
+
+所有通过 `version.workspace = true` 继承 `[workspace.package].version` 的 Rust crate 共享同一版本，因此它们的 `channel` 与 `channel-bump` 必须完全一致，否则规划失败。
+
+## 下一步
+
+- [自定义变更日志](/zh/docs/versioning/changelogs/)
+- [`smif config` 命令说明](/zh/docs/commands/config/)

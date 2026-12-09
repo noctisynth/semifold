@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.0
+
+### Bug Fixes
+
+- [`97d22ab`](https://github.com/noctisynth/semifold/commit/97d22abbc21693c8354d7ec0e9cbda13174cb62f): Rewrite and expand the English and Chinese user documentation across getting started, release workflow, workspaces, release channels, changelogs, GitHub Actions, MCP, plugins, configuration, and CLI commands, fixing factual discrepancies and updating embedded `smif skill` task guides to match current CLI behavior. ([#121](https://github.com/noctisynth/semifold/pull/121) by @fu050409)
+
+### New Features
+
+- [`426c555`](https://github.com/noctisynth/semifold/commit/426c55560526ed07983cbdf04100d2c031adf89e): Add offline `smif skill list`, `skill get`, and `skill export` commands with a versioned JSON discovery protocol and English/Chinese task guidance tied to the installed executable. Export a minimal single-file skill entrypoint, preserve existing output paths, and support dry-run without writes.
+
+    Generate the embedded task index, localized guidance, and skill artifact from maintained documentation sources, with drift checks to keep published CLI guidance and documentation in sync.
+
 ## v0.3.5
 
 ### Bug Fixes

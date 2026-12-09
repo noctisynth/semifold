@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0
+
+### New Features
+
+- [`97d22ab`](https://github.com/noctisynth/semifold/commit/97d22abbc21693c8354d7ec0e9cbda13174cb62f): Rewrite and expand the English and Chinese user documentation across getting started, release workflow, workspaces, release channels, changelogs, GitHub Actions, MCP, plugins, configuration, and CLI commands, fixing factual discrepancies and updating embedded `smif skill` task guides to match current CLI behavior. ([#121](https://github.com/noctisynth/semifold/pull/121) by @fu050409)
+
 ## v1.2.0
 
 ### Bug Fixes

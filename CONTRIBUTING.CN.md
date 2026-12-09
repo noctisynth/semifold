@@ -7,8 +7,8 @@ Semifold 欢迎问题报告、设计讨论、文档改进和代码贡献。因�
 ## 开始之前
 
 - 提交新问题前先搜索[现有问题](https://github.com/noctisynth/semifold/issues)。
-- 修改行为或架构前，先阅读权威的 [Rust 架构 PRD](docs/prd/rust-architecture-redesign.md)。如果目标设计发生变化，先更新 PRD，再开始实现。
-- [TODO.md](TODO.md) 只记录已接受 PRD 与当前代码之间的差异，不是独立的需求来源。
+- 修改行为或架构前，先阅读 [AGENTS.md](AGENTS.md)、[架构与模块边界](.agents/ARCHITECTURE.md) 及 [.agents/specs/](.agents/specs/) 中的对应规范。如果目标设计发生变化，先更新规范，再开始实现。
+- [.agents/todos/](.agents/todos/) 仅记录仍未完成的专题待办并链接到对应规范，不是独立的需求来源。
 - 一个拉取请求应聚焦于一项可以独立审查的任务。大型或含义不明确的设计变更，建议先通过 issue 讨论，再投入完整实现。
 
 ## 开发环境

@@ -7,8 +7,8 @@ Semifold welcomes bug reports, design discussions, documentation improvements, a
 ## Before you start
 
 - Search [existing issues](https://github.com/noctisynth/semifold/issues) before opening a new report.
-- For a behavior or architecture change, read the authoritative [Rust architecture PRD](docs/prd/rust-architecture-redesign.md) first. If the intended design changes, update the PRD before implementation.
-- Treat [TODO.md](TODO.md) only as the list of differences between accepted PRDs and the current code. It is not an independent source of requirements.
+- For a behavior or architecture change, start from [AGENTS.md](AGENTS.md), [architecture boundaries](.agents/ARCHITECTURE.md), and the relevant specification under [.agents/specs/](.agents/specs/). If the intended design changes, update the specification before implementation.
+- Treat files under [.agents/todos/](.agents/todos/) only as active unfinished work linked to their specifications, not as an independent source of requirements.
 - Keep a pull request focused on one independently reviewable task. Discuss a large or ambiguous design change in an issue before investing in a full implementation.
 
 ## Development prerequisites

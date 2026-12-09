@@ -21,12 +21,13 @@
 ## 3. 信息架构与写作术语规范
 
 - **首页定位**：聚焦“跨语言单仓库的版本与发布”，紧凑展示四个内置生态与插件扩展入口，不在首页展开各生态技术细节（由 `workspace` 模块承载），不把内部架构细节或非交互兼容写成产品主卖点。
-- **模块分工**：`getting-started`、`workflow`、`workspace`、`versioning`、`automation`、`plugins`、`configuration`、`reference` 按用户任务组织；`commands` 为独立逐命令查询模块（含 `/docs/commands/reference`），侧栏与标题使用本地化任务名称，slug 与正文命令保留原文。旧 Rspress URL 通过静态 redirect page（含 canonical、可见链接与 HTML refresh）迁移，清单见 [docs/migration/legacy-urls.md](../../docs/migration/legacy-urls.md)。
-- **术语与风格**：
-  - 统一使用 `smif`（首次出现说明 `semifold` 等价长名称）；命令、flag、配置 key、`PackageId` 与路径保留原文。
-  - 中文正文优先用清晰中文概念，首次出现时括注英文检索词（如“变更集（changeset）”、“发布计划（release plan）”、“软件生态（ecosystem）”），不堆叠未解释英文词，也不用“用中文解释”等自我指涉表述。
-  - 公开页面与任务指南直接面向开发者写操作步骤、返回结果与必要失败恢复，不混入内部实现取舍、审查推断或泛化免责套话。
-  - 启用 GitHub Actions 的首次发布默认路径只展示“提交 changeset → 合入自动维护的 release PR”，并在首次运行前明确仓库 Actions 读写与建 PR 权限前置条件。
+- **模块分工**：`getting-started`、`workflow`、`workspace`、`versioning`、`automation`、`plugins`、`configuration`、`commands`、`agents`、`agent-tasks`、`concepts` 按用户任务与查询意图组织（`docs/lib/agent-docs.ts` 同步维护各分组的双语标题）；`commands` 为独立逐命令查询模块（含 `/docs/commands/reference`），侧栏与标题使用本地化任务名称，slug 与正文命令保留原文；旧 `reference/cli` 保留静态迁移页。旧 Rspress URL 均已映射到对应正式页面，清单见 [docs/migration/legacy-urls.md](../../docs/migration/legacy-urls.md) 与 [docs/lib/legacy-redirects.ts](../../docs/lib/legacy-redirects.ts)。
+- **零开发上下文禁区**：公开页面、首页与 `agent-tasks/` 严禁出现内部实现与研发上下文，包括内部 crate/类型/错误变体名（`gix`、`libgit2`、`WorkspaceGraph`、`EcosystemAdapter`、`PublishPackageContext`、`DuplicatePackageId`、`Project::load`、`Forge`、`push adapter`）、仓库贡献者说明（如本仓库构建环境约束、`AGENTS.md`、PRD）、重构阶段措辞（“首个版本”“当前实现”“仍按既有”）以及内部评审辩护。
+- **术语、文风与单点维护**：
+  - 统一使用 `smif`（首次出现说明 `semifold` 等价长名称）；安装文档须按渠道区分二进制名（独立安装脚本仅安装 `semifold`/`semifold.exe`，npm 与 Cargo 同时提供 `smif` 与 `semifold`），且不列出不存在的分发渠道（如 PyPI）。命令、flag、配置 key 与路径保留原文。
+  - 中文正文使用自然工程中文，首次出现重要概念时括注英文检索词；统一使用“一个仓库 / 整个仓库”（不用“一座仓库 / 整座仓库”）、“预演（dry-run）”（不混用“模拟运行”）、“Pull Request / PR”（不混用“拉取请求”），避免直译腔（“消费变更集”“版本修改后工作”“清单事实”“候选修改”等），也不用“用中文解释”等自我指涉表述。
+  - 跨页通用说明只在一处维护并通过链接复用：GitHub 错误诊断统一维护在 `automation/github-actions.mdx`（各命令页仅说明自身致命/警告边界）；通用发布与 pre-check 细则维护在 `workflow/publish.mdx` 与 `configuration/reference.mdx`，不在各生态页重复粘贴。
+  - 启用 GitHub Actions 的首次发布默认路径只展示“提交 changeset → 合入自动维护的 release PR”，并在首次运行前明确仓库 Actions 读写与建 PR 权限以及软件包仓库凭据前置条件。
 
 ## 4. Agent 文档入口与 Skill 生成
 

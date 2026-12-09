@@ -28,6 +28,7 @@
 
 ## 4. `status` GitHub PR Comment
 
+- `status --comment`（`-c`）与 `publish --github-release`（`-r`）默认均为 `true`，仅在 GitHub Actions 环境中自动生效、CI 外自动忽略，可在 CI 中显式传 `=false` 关闭。
 - 独立 Markdown presentation：有发布计划时直接展示摘要与版本表（不折叠）；空计划用 note 说明合入后工作流仍会发布已准备版本。
 - 通过 GitHub PR Files API 相对 base 检测并分页拉取当前 PR 引入/变更的 changeset（`.changes` / `.changesets` 根目录非 removed 的 `.md`），避免受 shallow checkout 影响或误把 base 已有 changeset 归因给当前 PR；全量 `ReleasePlan` 仍为版本表真值。
 - 含稳定隐藏 marker，仅更新 Semifold 自己创建的 comment（兼容迁移旧标题）；commit SHA 输出裸文本不包反引号以便 GitHub 自动链接。
@@ -47,7 +48,7 @@
 ## 6. 离线技能发现（`smif skill`）
 
 - 提供 `smif skill list`、`smif skill get <task>`、`smif skill export --output <dir>`，支持 `--language en|zh`（缺省时将系统中文 locale 归一为 `zh`，其余为 `en`）。
-- `list` / `get` 在项目发现之前执行：离线、无配置 I/O、无 hook、无需 Git 或初始化。
+- 所有 `skill` 子命令（`list`、`get`、`export`）均在项目发现之前执行：离线、无配置 I/O、无 hook、无需 Git 或初始化。
 - 成功时 `stdout` 输出单个 JSON 对象 `{ protocolVersion: 1, cliVersion, language, data }`（不混入 banner 或样式）；错误沿用 CLI `stderr` 与非零退出码：
   - `list`：`data` 为 `[{ task, summary }]`；
   - `get`：`data` 为 `{ task, commands, instructions }`（`instructions` 合并共享规则与所选任务指南，`commands` 为可用于 `<command> --help` 的命令路径）；
@@ -60,4 +61,4 @@
 - `semifold-napi`（[crates/semifold-napi](../../crates/semifold-napi)）使用 N-API 8 同步导出 CLI 入口与退出码；`@semifold/cli`（[packages/cli](../../packages/cli)）提供 `smif` 与 `semifold` bin，直接转发 `process.argv.slice(2)` 给 napi-rs 生成的 loader，不维护第二套 target 加载逻辑。
 - 六个支持 target（macOS / Linux glibc / Windows 的 x64 与 arm64）声明在 [packages/cli/package.json](../../packages/cli/package.json)；**不提交**生成的 `npm/` 临时平台目录，也不加入 workspace 或 changeset。
 - `@semifold/cli` 通过 `depends-on = ["semifold"]` 与 Rust CLI 联动版本，并以 `semifold:post-version` script 在版本写入后重新生成 loader。CI 发布流水线（[.github/workflows/semifold-ci.yaml](../../.github/workflows/semifold-ci.yaml)）在发布前必须显式运行 `create-npm-dirs`、`artifacts`、`check:artifacts`、`check:packs`，并在 `prepublishOnly` 使用 `napi prepublish -t npm --no-gh-release`（GitHub Release 仍由 Semifold 统一管理）。
-- **官网 Unix / Windows 安装脚本**（`docs/public/install.sh`、`install.ps1`）：支持可选版本（兼容 `X.Y.Z` 与 `vX.Y.Z`）及独立安装目录（默认 `$HOME/.local/bin`）；未传版本时动态查询 GitHub Releases 中最新稳定 `semifold-vX.Y.Z` 标签（**禁止**使用仓库级 `/releases/latest` 或硬编码 fallback 版本）；解析或下载失败必须中止，不得把错误响应写入可执行文件。测试见 `docs/scripts/install.test.mjs` 与 `install.ps1.tests.ps1`。
+- **官网 Unix / Windows 安装脚本**（[docs/public/install/install.sh](../../docs/public/install/install.sh)、[docs/public/install/install.ps1](../../docs/public/install/install.ps1)）：仅安装 `semifold` / `semifold.exe`（`smif` 与 `semifold` 双二进制由 npm `@semifold/cli` 与 `cargo install semifold` 提供，无 PyPI 分发包）；支持可选版本（兼容 `X.Y.Z` 与 `vX.Y.Z`）及独立安装目录（默认 `$HOME/.local/bin`）；未传版本时动态查询 GitHub Releases 中最新稳定 `semifold-vX.Y.Z` 标签（**禁止**使用仓库级 `/releases/latest` 或硬编码 fallback 版本）；解析或下载失败必须中止，不得把错误响应写入可执行文件。测试见 `docs/scripts/install.test.mjs` 与 `install.ps1.tests.ps1`。
